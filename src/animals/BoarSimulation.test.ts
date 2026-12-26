@@ -22,9 +22,28 @@ describe('BoarSimulation', () => {
     expect(hit!.boar.id).toBe(boar.id);
     expect(hit!.result.zone).toBe('VITALS');
 
-    sim.applyHit(hit!.boar, hit!.result.zone!, hit!.result.point!);
+    sim.applyHit(hit!.boar, hit!.result.zone!, hit!.result.point!, new THREE.Vector3(1, 0, 0));
     expect(boar.state).toBe('DOWNED');
+    // Nearby boar reacts after a staggered organic delay
+    for (let i = 0; i < 12; i++) {
+      sim.update(0.05);
+    }
     expect(sim.boars[1].state).toBe('FLEEING');
+  });
+
+  it('startles nearby boars on close bullet near-misses', () => {
+    const sim = new BoarSimulation(() => 0);
+    sim.spawnSounder(1, new THREE.Vector3(0, 0, -90), 1);
+    const boar = sim.boars[0];
+    boar.position.set(0, 0, -90);
+
+    // Bullet whizzes 1.2m above the boar
+    sim.notifyBulletNear(new THREE.Vector3(-5, 1.7, -90), new THREE.Vector3(5, 1.7, -90), 3.2);
+    expect(boar.pendingFleeOrigin).not.toBeNull();
+    for (let i = 0; i < 10; i++) {
+      sim.update(0.05);
+    }
+    expect(boar.state).toBe('FLEEING');
   });
 
   it('triggers limping struggle and ground blood spills on limb shots', () => {

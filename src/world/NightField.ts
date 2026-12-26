@@ -12,11 +12,21 @@ export function getTerrainHeight(x: number, z: number): number {
     Math.sin(x * 0.018) * Math.cos(z * 0.015) * 1.8 +
     Math.sin(x * 0.045 + 1.2) * Math.sin(z * 0.038 - 0.5) * 0.65;
   const micro = Math.sin(x * 0.14) * Math.cos(z * 0.14) * 0.12;
-  const ridgeDist = Math.max(0, -z - 195);
-  const farRidge = Math.min(9.5, ridgeDist * 0.085);
+  const ridgeDist = Math.max(0, -z - 250);
+  const farRidge = Math.min(12.0, ridgeDist * 0.075);
   const distFromOrigin = Math.hypot(x, z);
   const ridgeBlend = Math.min(1, distFromOrigin / 30);
   return (macro + micro) * ridgeBlend + farRidge;
+}
+
+/** Computes approximate unit terrain normal at (x, z) for grounding animals on slopes. */
+export function getTerrainNormal(x: number, z: number, target = new THREE.Vector3()): THREE.Vector3 {
+  const eps = 0.6;
+  const hL = getTerrainHeight(x - eps, z);
+  const hR = getTerrainHeight(x + eps, z);
+  const hD = getTerrainHeight(x, z - eps);
+  const hU = getTerrainHeight(x, z + eps);
+  return target.set(hL - hR, 2 * eps, hD - hU).normalize();
 }
 
 export interface NightFieldResult {
@@ -66,8 +76,8 @@ function extractMergedGeometry(root: THREE.Object3D): THREE.BufferGeometry | nul
 export function createNightField(): NightFieldResult {
   const group = new THREE.Group();
 
-  // Cold night sky dome
-  const skyGeo = new THREE.SphereGeometry(480, 20, 14);
+  // Cold night sky dome (larger than terrain so horizon never clips)
+  const skyGeo = new THREE.SphereGeometry(720, 20, 14);
   const skyMat = createThermalMaterial({
     temperature: 0.05,
     coreTemperature: 0.08,
@@ -77,8 +87,8 @@ export function createNightField(): NightFieldResult {
   });
   group.add(new THREE.Mesh(skyGeo, skyMat));
 
-  // Rolling field terrain
-  const terrainGeo = new THREE.PlaneGeometry(520, 520, 110, 110);
+  // Rolling field terrain (1000m x 1000m so distant boars never walk off into sky)
+  const terrainGeo = new THREE.PlaneGeometry(1000, 1000, 140, 140);
   terrainGeo.rotateX(-Math.PI / 2);
   const posAttr = terrainGeo.attributes.position;
   for (let i = 0; i < posAttr.count; i++) {

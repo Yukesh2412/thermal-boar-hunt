@@ -3,8 +3,8 @@ import { AsmrAudioEngine } from '../audio/AsmrAudioEngine';
 import { createThermalMaterial, setThermalTemperature } from '../thermal/ThermalMaterial';
 import { AmmoType, ChamberState, RifleConfig, RifleStatus } from '../types';
 
-export const ZOOM_LEVELS = [1.5, 3.0, 6.0, 12.0];
-export const ZERO_LEVELS = [50, 100, 150, 200];
+export const ZOOM_LEVELS = [1.5, 3.0, 6.0, 12.0, 20.0];
+export const ZERO_LEVELS = [50, 100, 150, 200, 300, 400];
 
 interface EjectedBrass {
   mesh: THREE.Mesh;
@@ -12,6 +12,7 @@ interface EjectedBrass {
   vel: THREE.Vector3;
   angVel: THREE.Vector3;
   age: number;
+  bounces: number;
   settled: boolean;
 }
 
@@ -28,6 +29,7 @@ export class SuppressedRifle {
   private ammoType: AmmoType = '308_SUP';
   private magAmmo = 5;
   private zoomIndex = 1; // 3.0x default
+  private customZoom: number | null = null;
   private zeroIndex = 1; // 100m default
   private isAds = true; // Start engaged in optic
   private isHoldingBreath = false;
@@ -144,7 +146,7 @@ export class SuppressedRifle {
       ammoType: this.ammoType,
       magAmmo: this.magAmmo,
       magCapacity: this.config.magazineCapacity,
-      zoom: ZOOM_LEVELS[this.zoomIndex],
+      zoom: this.customZoom ?? ZOOM_LEVELS[this.zoomIndex],
       zeroMeters: ZERO_LEVELS[this.zeroIndex],
       isAds: this.isAds,
       isHoldingBreath: this.isHoldingBreath,
@@ -177,6 +179,7 @@ export class SuppressedRifle {
   }
 
   public stepZoom(dir: 1 | -1): void {
+    this.customZoom = null;
     const next = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, this.zoomIndex + dir));
     if (next !== this.zoomIndex) {
       this.zoomIndex = next;
@@ -185,8 +188,20 @@ export class SuppressedRifle {
   }
 
   public cycleZoom(): void {
+    this.customZoom = null;
     this.zoomIndex = (this.zoomIndex + 1) % ZOOM_LEVELS.length;
     this.audio.playZoomClick();
+  }
+
+  public setZoom(zoom: number): void {
+    const minZ = ZOOM_LEVELS[0];
+    const maxZ = ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
+    const clamped = Math.max(minZ, Math.min(maxZ, zoom));
+    const prev = this.customZoom ?? ZOOM_LEVELS[this.zoomIndex];
+    if (Math.floor(prev * 2) !== Math.floor(clamped * 2)) {
+      this.audio.playZoomClick();
+    }
+    this.customZoom = clamped;
   }
 
   public stepZero(dir: 1 | -1): void {
@@ -271,6 +286,7 @@ export class SuppressedRifle {
       vel,
       angVel: new THREE.Vector3(12, 18, 9),
       age: 0,
+      bounces: 0,
       settled: false,
     });
   }
@@ -382,8 +398,17 @@ export class SuppressedRifle {
         const groundY = getTerrainY(b.mesh.position.x, b.mesh.position.z) + 0.01;
         if (b.mesh.position.y <= groundY) {
           b.mesh.position.y = groundY;
-          b.vel.set(0, 0, 0);
-          b.settled = true;
+          if (b.bounces < 3 && Math.abs(b.vel.y) > 0.35) {
+            this.audio.playBrassBounce(b.bounces);
+            b.bounces += 1;
+            b.vel.y = Math.abs(b.vel.y) * 0.42;
+            b.vel.x *= 0.55;
+            b.vel.z *= 0.55;
+            b.angVel.multiplyScalar(0.6);
+          } else {
+            b.vel.set(0, 0, 0);
+            b.settled = true;
+          }
         }
       }
       // Cool brass from 1.0 -> 0.24 over 8 seconds

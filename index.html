@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Thermal Boar Hunt</title>
     <style>
       * {
@@ -10,6 +10,7 @@
         padding: 0;
         box-sizing: border-box;
         user-select: none;
+        -webkit-user-select: none;
       }
       html,
       body {
@@ -19,11 +20,13 @@
         background: #050506;
         color: #d8dee4;
         font-family: 'Courier New', Courier, monospace;
+        touch-action: none;
       }
       canvas {
         display: block;
         width: 100vw;
         height: 100vh;
+        touch-action: none;
       }
       #click-capture {
         position: fixed;
@@ -63,6 +66,11 @@
       }
       #key-help.hidden {
         display: none;
+      }
+      @media (pointer: coarse) {
+        #key-help {
+          display: none;
+        }
       }
     </style>
   </head>

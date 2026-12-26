@@ -138,7 +138,7 @@ export function createThermalMaterial(
         float detail = fastThermalNoise(vWorldPos * uNoiseScale) * uNoiseAmp;
 
         float dist = length(cameraPosition - vWorldPos);
-        float atmo = exp(-dist * 0.001);
+        float atmo = exp(-dist * 0.00055);
         float ambientT = 0.16;
 
         float finalT = mix(ambientT, clamp(baseT + detail, 0.0, 1.0), atmo);

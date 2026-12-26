@@ -9,6 +9,7 @@ import { createThermalMaterial } from './thermal/ThermalMaterial';
 import { ThermalPostShader } from './thermal/ThermalShader';
 import { ThermalPalette } from './types';
 import { OpticHud } from './ui/OpticHud';
+import { MobileControls } from './ui/MobileControls';
 import { SuppressedRifle } from './weapons/SuppressedRifle';
 import { createNightField, getTerrainHeight } from './world/NightField';
 
@@ -17,6 +18,8 @@ interface ActiveProjectile {
   vel: THREE.Vector3;
   mesh: THREE.Mesh;
   age: number;
+  subsonic: boolean;
+  zipPlayed: boolean;
 }
 
 const BASE_FOV = 52;
@@ -27,7 +30,7 @@ function main(): void {
     BASE_FOV / 3.0,
     window.innerWidth / window.innerHeight,
     0.05,
-    600
+    1200
   );
   const startY = getTerrainHeight(0, 0) + 1.55;
   camera.position.set(0, startY, 0);
@@ -64,9 +67,9 @@ function main(): void {
     const toSound = ev.position.clone().sub(camera.position).normalize();
     const pan = THREE.MathUtils.clamp(toSound.dot(right) * 1.4, -1, 1);
     if (ev.kind === 'SQUEAL') {
-      audio.playBoarSqueal(dist, pan);
+      audio.playBoarSqueal(dist, pan, ev.force);
     } else {
-      audio.playBoarGrunt(dist, pan);
+      audio.playBoarGrunt(dist, pan, ev.delaySec ?? 0);
     }
   };
   void boars.loadRealBoarModel('/models/wild-boar.glb').catch((err) => {
@@ -97,38 +100,86 @@ function main(): void {
     audio.playNucClick();
   };
 
+  const triggerFire = () => {
+    if (rifle.tryFire()) {
+      spawnBullet();
+      const subsonic = rifle.getStatus().ammoType === '300_SUB';
+      const muzzleGasPos = camera.position
+        .clone()
+        .add(new THREE.Vector3(0, 0, -1.1).applyQuaternion(camera.quaternion));
+      boars.spawnThermalSplash(muzzleGasPos, 3);
+      boars.alertNear(camera.position, subsonic ? 32 : 76, false);
+    }
+  };
+
+  const applyAimDelta = (dx: number, dy: number, baseSens = 0.0018) => {
+    const status = rifle.getStatus();
+    const zoomScale = status.isAds ? 1 / status.zoom : 0.9;
+    const sens = baseSens * zoomScale;
+    yaw -= dx * sens;
+    pitch = THREE.MathUtils.clamp(pitch - dy * sens, -0.55, 0.45);
+  };
+
+  const isTouchDevice =
+    (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+    'ontouchstart' in window;
+  if (isTouchDevice) {
+    const prompt = clickCapture.querySelector('.optic-prompt');
+    if (prompt) prompt.textContent = 'TAP TO ENGAGE OPTIC';
+  }
+
+  const mobileControls = new MobileControls(renderer.domElement, {
+    onUnlockAudio: () => {
+      audio.unlock();
+      clickCapture.classList.add('hidden');
+    },
+    onAimDelta: (dx, dy) => applyAimDelta(dx, dy, 0.0034),
+    onFire: triggerFire,
+    onToggleAds: () => rifle.toggleAds(),
+    onCycleBolt: () => rifle.startBoltCycle(camera.quaternion, camera.position),
+    onReload: () => rifle.startReload(),
+    onSetZoom: (z) => rifle.setZoom(z),
+    onStepZoom: (dir) => {
+      rifle.stepZoom(dir);
+      mobileControls.updateZoomSlider(rifle.getStatus().zoom);
+    },
+    onHoldBreath: (hold) => rifle.setHoldingBreath(hold),
+    onCyclePalette: () => {
+      palette = ((palette + 1) % 3) as ThermalPalette;
+      thermalPass.uniforms.uPalette.value = palette;
+      audio.playZoomClick();
+    },
+    onToggleAmmo: () => rifle.toggleAmmoType(),
+    onNuc: triggerNuc,
+    onStepZero: (dir) => rifle.stepZero(dir),
+  });
+
   clickCapture.addEventListener('click', () => {
     audio.unlock();
+    if (isTouchDevice) {
+      clickCapture.classList.add('hidden');
+      return;
+    }
     renderer.domElement.requestPointerLock();
   });
 
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === renderer.domElement;
-    clickCapture.classList.toggle('hidden', locked);
+    if (!isTouchDevice) {
+      clickCapture.classList.toggle('hidden', locked);
+    }
   });
 
   document.addEventListener('mousemove', (e) => {
     if (document.pointerLockElement !== renderer.domElement) return;
-    const status = rifle.getStatus();
-    const zoomScale = status.isAds ? 1 / status.zoom : 0.9;
-    const sens = 0.0018 * zoomScale;
-    yaw -= e.movementX * sens;
-    pitch = THREE.MathUtils.clamp(pitch - e.movementY * sens, -0.55, 0.45);
+    applyAimDelta(e.movementX, e.movementY, 0.0018);
   });
 
   document.addEventListener('mousedown', (e) => {
     if (document.pointerLockElement !== renderer.domElement) return;
     audio.unlock();
     if (e.button === 0) {
-      if (rifle.tryFire()) {
-        spawnBullet();
-        const subsonic = rifle.getStatus().ammoType === '300_SUB';
-        const muzzleGasPos = camera.position
-          .clone()
-          .add(new THREE.Vector3(0, 0, -1.1).applyQuaternion(camera.quaternion));
-        boars.spawnThermalSplash(muzzleGasPos, 3);
-        boars.alertNear(camera.position, subsonic ? 32 : 68, false);
-      }
+      triggerFire();
     } else if (e.button === 2) {
       rifle.toggleAds();
     }
@@ -213,6 +264,8 @@ function main(): void {
       vel: dir.multiplyScalar(rifle.config.muzzleVelocity),
       mesh,
       age: 0,
+      subsonic: status.ammoType === '300_SUB',
+      zipPlayed: false,
     });
   }
 
@@ -273,6 +326,17 @@ function main(): void {
       p.age += dt;
       p.mesh.position.copy(p.pos);
 
+      if (p.subsonic && !p.zipPlayed && p.age > 0.14) {
+        p.zipPlayed = true;
+        const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+        const pan = THREE.MathUtils.clamp(
+          p.pos.clone().sub(camera.position).normalize().dot(right) * 1.4,
+          -1,
+          1
+        );
+        audio.playBulletZip(pan);
+      }
+
       // 1. Check boar anatomical hitboxes
       const boarHit = boars.checkBallisticHit(prevPos, p.pos);
       if (boarHit && boarHit.result.point && boarHit.result.zone) {
@@ -283,12 +347,16 @@ function main(): void {
           -1,
           1
         );
-        boars.applyHit(boarHit.boar, boarHit.result.zone, boarHit.result.point);
-        audio.playImpact('BOAR', dist, pan);
+        const impactDir = p.vel.clone().normalize();
+        boars.applyHit(boarHit.boar, boarHit.result.zone, boarHit.result.point, impactDir);
+        audio.playImpact('BOAR', dist, pan, boarHit.result.zone);
         scene.remove(p.mesh);
         projectiles.splice(i, 1);
         continue;
       }
+
+      // Near-miss bullet whiz startles nearby boars
+      boars.notifyBulletNear(prevPos, p.pos, 3.2);
 
       // 2. Check terrain impact
       const groundY = getTerrainHeight(p.pos.x, p.pos.z);
@@ -302,14 +370,14 @@ function main(): void {
           1
         );
         boars.spawnThermalSplash(impactPos, 5);
-        boars.alertNear(impactPos, 32, false);
+        boars.alertNear(impactPos, 36, false);
         audio.playImpact('DIRT', dist, pan);
         scene.remove(p.mesh);
         projectiles.splice(i, 1);
         continue;
       }
 
-      if (p.age > 3.5) {
+      if (p.age > 5.5) {
         scene.remove(p.mesh);
         projectiles.splice(i, 1);
       }
@@ -321,7 +389,7 @@ function main(): void {
       lrfTimer = 0;
       raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
       const hits = raycaster.intersectObjects([field.terrainMesh, boars.group], true);
-      lrfMeters = hits.length > 0 && hits[0].distance < 450 ? hits[0].distance : null;
+      lrfMeters = hits.length > 0 && hits[0].distance < 900 ? hits[0].distance : null;
     }
 
     // NUC shutter calibration timer
