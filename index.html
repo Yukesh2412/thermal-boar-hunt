@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Thermal Boar Hunt</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+        user-select: none;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #050506;
+        color: #d8dee4;
+        font-family: 'Courier New', Courier, monospace;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+      #click-capture {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        padding-bottom: 28px;
+        pointer-events: auto;
+        cursor: crosshair;
+        background: transparent;
+        z-index: 10;
+      }
+      #click-capture.hidden {
+        display: none;
+      }
+      .optic-prompt {
+        font-size: 12px;
+        letter-spacing: 0.14em;
+        color: rgba(215, 225, 232, 0.72);
+        background: rgba(8, 10, 12, 0.68);
+        border: 1px solid rgba(215, 225, 232, 0.22);
+        padding: 8px 14px;
+      }
+      #key-help {
+        position: fixed;
+        bottom: 14px;
+        left: 14px;
+        z-index: 5;
+        font-size: 11px;
+        line-height: 1.5;
+        color: rgba(205, 218, 224, 0.62);
+        background: rgba(5, 7, 9, 0.55);
+        padding: 8px 10px;
+        border: 1px solid rgba(205, 218, 224, 0.15);
+        pointer-events: none;
+      }
+      #key-help.hidden {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="click-capture">
+      <div class="optic-prompt">CLICK TO ENGAGE OPTIC</div>
+    </div>
+    <div id="key-help">
+      LMB: FIRE | RMB: ADS / SCOPE | B: CYCLE BOLT | R: RELOAD | T: .308 / .300 SUB<br />
+      WHEEL / Z: ZOOM | P: PALETTE | N: NUC | SHIFT: HOLD BREATH | [/]: ZERO | H: HIDE KEYS
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
