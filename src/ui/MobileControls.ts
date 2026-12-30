@@ -17,6 +17,26 @@ export interface MobileControlCallbacks {
 const MIN_ZOOM = 1.5;
 const MAX_ZOOM = 20.0;
 
+const ICON_EXPAND = `
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+  </svg>
+`;
+
+const ICON_COMPRESS = `
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>
+  </svg>
+`;
+
+export function isMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const coarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  const touch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  const ua = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  return coarse || touch || ua;
+}
+
 /**
  * Minimal translucent thumb-edge touch UI & gesture handler.
  * Includes a vertical thermal zoom slider (1.5x–20x), drag-to-aim,
@@ -28,8 +48,9 @@ export class MobileControls {
   private activeAimTouchId: number | null = null;
   private lastAimX = 0;
   private lastAimY = 0;
-  private lastPinchDist: number | null = null;
-  private pinchAccum = 0;
+  private pinchStartDist: number | null = null;
+  private pinchStartZoom = 3.0;
+  private currentZoom = 3.0;
   private callbacks: MobileControlCallbacks;
   private targetEl: HTMLElement;
 
@@ -37,6 +58,7 @@ export class MobileControls {
   private zoomFill!: HTMLDivElement;
   private zoomThumb!: HTMLDivElement;
   private zoomLabel!: HTMLDivElement;
+  private fsBtn!: HTMLButtonElement;
   private zoomTouchId: number | null = null;
 
   constructor(targetEl: HTMLElement, callbacks: MobileControlCallbacks) {
@@ -49,7 +71,7 @@ export class MobileControls {
       inset: 0;
       pointer-events: none;
       display: none;
-      z-index: 8;
+      z-index: 12;
       font-family: 'Courier New', Courier, monospace;
       touch-action: none;
     `;
@@ -59,12 +81,88 @@ export class MobileControls {
     document.body.appendChild(this.container);
     this.updateZoomSlider(3.0);
 
-    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-    if (coarse || 'ontouchstart' in window) {
+    if (isMobileDevice()) {
       this.show();
     }
 
+    document.addEventListener('fullscreenchange', () => this.syncFullscreenLabel());
+    document.addEventListener('webkitfullscreenchange', () => this.syncFullscreenLabel());
+    window.addEventListener('resize', () => this.syncResponsiveLayout());
+    window.addEventListener('orientationchange', () => this.syncResponsiveLayout());
+    this.syncResponsiveLayout();
+    this.syncFullscreenLabel();
+
     this.bindTouchGestures();
+  }
+
+  private vibrate(ms: number): void {
+    try {
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate(ms);
+      }
+    } catch {
+      // Ignore on unsupported browsers
+    }
+  }
+
+  private isFullscreen(): boolean {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    return Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+  }
+
+  private syncFullscreenLabel(): void {
+    if (this.fsBtn) {
+      const fs = this.isFullscreen();
+      this.fsBtn.innerHTML = fs ? ICON_COMPRESS : ICON_EXPAND;
+      this.fsBtn.setAttribute('aria-label', fs ? 'Exit Fullscreen' : 'Enter Fullscreen');
+      this.fsBtn.title = fs ? 'Exit Fullscreen' : 'Enter Fullscreen';
+    }
+  }
+
+  public async toggleFullscreen(): Promise<void> {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void>;
+    };
+    const root = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void>;
+    };
+
+    try {
+      if (!this.isFullscreen()) {
+        if (root.requestFullscreen) {
+          await root.requestFullscreen();
+        } else if (root.webkitRequestFullscreen) {
+          await root.webkitRequestFullscreen();
+        }
+        // Best-effort landscape lock on mobile browsers that support it
+        try {
+          const orientation = screen.orientation as ScreenOrientation & {
+            lock?: (o: string) => Promise<void>;
+          };
+          if (orientation?.lock) {
+            await orientation.lock('landscape');
+          }
+        } catch {
+          // Safe to ignore when browser restricts orientation lock
+        }
+      } else {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        }
+      }
+    } catch {
+      // Safe fallback on iOS Safari where Fullscreen API may be restricted
+    }
+    this.syncFullscreenLabel();
+  }
+
+  private syncResponsiveLayout(): void {
+    if (!this.zoomTrack) return;
+    const shortLandscape = window.innerHeight < 460;
+    this.zoomTrack.style.height = shortLandscape ? '122px' : '168px';
   }
 
   public show(): void {
@@ -78,11 +176,12 @@ export class MobileControls {
   }
 
   public updateZoomSlider(zoom: number): void {
-    const norm = Math.max(0, Math.min(1, (zoom - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM)));
+    this.currentZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+    const norm = Math.max(0, Math.min(1, (this.currentZoom - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM)));
     const pct = norm * 100;
     this.zoomFill.style.height = `${pct}%`;
     this.zoomThumb.style.bottom = `calc(${pct}% - 9px)`;
-    this.zoomLabel.textContent = `${zoom.toFixed(1)}x`;
+    this.zoomLabel.textContent = `${this.currentZoom.toFixed(1)}x`;
   }
 
   private makeBtn(
@@ -293,13 +392,26 @@ export class MobileControls {
 
     const actionRow = document.createElement('div');
     actionRow.style.cssText = 'display: flex; gap: 6px;';
-    actionRow.appendChild(this.makeBtn('BOLT', '', this.callbacks.onCycleBolt));
-    actionRow.appendChild(this.makeBtn('RLD', '', this.callbacks.onReload));
+    actionRow.appendChild(
+      this.makeBtn('BOLT', '', () => {
+        this.vibrate(12);
+        this.callbacks.onCycleBolt();
+      })
+    );
+    actionRow.appendChild(
+      this.makeBtn('RLD', '', () => {
+        this.vibrate(12);
+        this.callbacks.onReload();
+      })
+    );
 
     const fireBtn = this.makeBtn(
       'FIRE',
       'min-width: 82px; min-height: 70px; border-radius: 50%; border-color: rgba(240, 95, 80, 0.65); color: rgba(255, 220, 215, 0.95); font-size: 13px; font-weight: bold;',
-      this.callbacks.onFire
+      () => {
+        this.vibrate(24);
+        this.callbacks.onFire();
+      }
     );
 
     rightCluster.appendChild(actionRow);
@@ -325,7 +437,7 @@ export class MobileControls {
       this.makeBtn('NUC', 'padding: 6px 8px; min-width: 46px; font-size: 10px;', this.callbacks.onNuc)
     );
 
-    // Compact top-left zeroing strip
+    // Compact top-left zeroing + fullscreen strip
     const topLeft = document.createElement('div');
     topLeft.style.cssText = `
       position: fixed;
@@ -334,11 +446,34 @@ export class MobileControls {
       display: flex;
       gap: 6px;
     `;
+    this.fsBtn = this.makeBtn(
+      '',
+      'width: 44px; height: 44px; min-width: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; border-color: rgba(120, 220, 175, 0.72); color: rgba(190, 248, 222, 0.96); background: rgba(8, 14, 16, 0.72);',
+      () => {
+        this.vibrate(10);
+        void this.toggleFullscreen();
+      }
+    );
+    this.fsBtn.innerHTML = ICON_EXPAND;
+    this.fsBtn.setAttribute('aria-label', 'Enter Fullscreen');
+    this.fsBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onUnlockAudio();
+      void this.toggleFullscreen();
+    });
+    topLeft.appendChild(this.fsBtn);
     topLeft.appendChild(
-      this.makeBtn('Z-', 'padding: 6px 8px; min-width: 38px; font-size: 10px;', () => this.callbacks.onStepZero(-1))
+      this.makeBtn('Z-', 'padding: 6px 8px; min-width: 38px; font-size: 10px;', () => {
+        this.vibrate(8);
+        this.callbacks.onStepZero(-1);
+      })
     );
     topLeft.appendChild(
-      this.makeBtn('Z+', 'padding: 6px 8px; min-width: 38px; font-size: 10px;', () => this.callbacks.onStepZero(1))
+      this.makeBtn('Z+', 'padding: 6px 8px; min-width: 38px; font-size: 10px;', () => {
+        this.vibrate(8);
+        this.callbacks.onStepZero(1);
+      })
     );
 
     this.container.appendChild(leftCluster);
@@ -368,8 +503,8 @@ export class MobileControls {
           this.lastAimY = t.clientY;
         } else if (e.touches.length >= 2) {
           this.activeAimTouchId = null;
-          this.lastPinchDist = this.getPinchDistance(e.touches);
-          this.pinchAccum = 0;
+          this.pinchStartDist = Math.max(20, this.getPinchDistance(e.touches));
+          this.pinchStartZoom = this.currentZoom;
         }
       },
       { passive: false }
@@ -381,17 +516,18 @@ export class MobileControls {
         e.preventDefault();
         if (e.touches.length >= 2) {
           const dist = this.getPinchDistance(e.touches);
-          if (this.lastPinchDist !== null) {
-            this.pinchAccum += dist - this.lastPinchDist;
-            if (this.pinchAccum > 42) {
-              this.callbacks.onStepZoom(1);
-              this.pinchAccum = 0;
-            } else if (this.pinchAccum < -42) {
-              this.callbacks.onStepZoom(-1);
-              this.pinchAccum = 0;
-            }
+          if (this.pinchStartDist === null) {
+            this.pinchStartDist = Math.max(20, dist);
+            this.pinchStartZoom = this.currentZoom;
+          } else {
+            const ratio = dist / Math.max(20, this.pinchStartDist);
+            const targetZoom = Math.max(
+              MIN_ZOOM,
+              Math.min(MAX_ZOOM, this.pinchStartZoom * ratio)
+            );
+            this.updateZoomSlider(targetZoom);
+            this.callbacks.onSetZoom(targetZoom);
           }
-          this.lastPinchDist = dist;
           return;
         }
 
@@ -414,8 +550,7 @@ export class MobileControls {
 
     const endTouch = (e: TouchEvent) => {
       if (e.touches.length < 2) {
-        this.lastPinchDist = null;
-        this.pinchAccum = 0;
+        this.pinchStartDist = null;
       }
       if (this.activeAimTouchId !== null) {
         let stillActive = false;

@@ -3,6 +3,13 @@ import { BallisticStepResult } from '../types';
 
 export const GRAVITY = 9.81;
 
+// Module-level scratch vectors to eliminate per-step GC allocations
+const _relVel = new THREE.Vector3();
+const _accel = new THREE.Vector3();
+const _d = new THREE.Vector3();
+const _f = new THREE.Vector3();
+const _zeroWind = new THREE.Vector3(0, 0, 0);
+
 /**
  * Computes the upward pitch angle (radians) required to zero a rifle
  * at `zeroMeters` given muzzle velocity and simplified quadratic drag.
@@ -14,26 +21,38 @@ export function computeZeroPitch(
 ): number {
   if (zeroMeters <= 0 || muzzleVelocity <= 0) return 0;
 
-  // Iterative refinement including drag so zeroing is accurate at 50-250m
   let pitch = 0;
+  const pos = new THREE.Vector3();
+  const vel = new THREE.Vector3();
   for (let iter = 0; iter < 6; iter++) {
-    const pos = new THREE.Vector3(0, 0, 0);
-    const vel = new THREE.Vector3(
-      0,
-      Math.sin(pitch) * muzzleVelocity,
-      -Math.cos(pitch) * muzzleVelocity
-    );
+    pos.set(0, 0, 0);
+    vel.set(0, Math.sin(pitch) * muzzleVelocity, -Math.cos(pitch) * muzzleVelocity);
     const dt = 0.002;
     while (-pos.z < zeroMeters) {
-      const next = stepBallisticState(pos, vel, new THREE.Vector3(0, 0, 0), dragFactor, dt);
-      pos.copy(next.position);
-      vel.copy(next.velocity);
+      stepBallisticInPlace(pos, vel, _zeroWind, dragFactor, dt);
       if (pos.y < -50) break;
     }
-    // Adjust pitch by height error at zero distance
     pitch -= Math.atan2(pos.y, zeroMeters);
   }
   return pitch;
+}
+
+/** Zero-allocation in-place ballistic integrator (symplectic semi-implicit Euler). */
+export function stepBallisticInPlace(
+  position: THREE.Vector3,
+  velocity: THREE.Vector3,
+  wind: THREE.Vector3,
+  dragFactor: number,
+  dt: number
+): void {
+  _relVel.copy(velocity).sub(wind);
+  const speed = _relVel.length();
+
+  _accel.copy(_relVel).multiplyScalar(-dragFactor * speed);
+  _accel.y -= GRAVITY;
+
+  velocity.addScaledVector(_accel, dt);
+  position.addScaledVector(velocity, dt);
 }
 
 /**
@@ -46,16 +65,9 @@ export function stepBallisticState(
   dragFactor: number,
   dt: number
 ): BallisticStepResult {
-  const relVel = velocity.clone().sub(wind);
-  const speed = relVel.length();
-
-  // Quadratic drag acceleration: a_drag = -k * |v_rel| * v_rel
-  const accel = relVel.multiplyScalar(-dragFactor * speed);
-  accel.y -= GRAVITY;
-
-  const nextVel = velocity.clone().addScaledVector(accel, dt);
-  // Semi-implicit Euler (symplectic) for energy stability
-  const nextPos = position.clone().addScaledVector(nextVel, dt);
+  const nextPos = position.clone();
+  const nextVel = velocity.clone();
+  stepBallisticInPlace(nextPos, nextVel, wind, dragFactor, dt);
 
   return {
     position: nextPos,
@@ -73,14 +85,14 @@ export function intersectSegmentSphere(
   center: THREE.Vector3,
   radius: number
 ): number | null {
-  const d = end.clone().sub(start);
-  const f = start.clone().sub(center);
+  _d.copy(end).sub(start);
+  _f.copy(start).sub(center);
 
-  const a = d.dot(d);
+  const a = _d.dot(_d);
   if (a < 1e-10) return null;
 
-  const b = 2 * f.dot(d);
-  const c = f.dot(f) - radius * radius;
+  const b = 2 * _f.dot(_d);
+  const c = _f.dot(_f) - radius * radius;
 
   let discriminant = b * b - 4 * a * c;
   if (discriminant < 0) return null;

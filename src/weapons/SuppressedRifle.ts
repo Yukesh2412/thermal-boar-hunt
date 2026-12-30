@@ -51,6 +51,7 @@ export class SuppressedRifle {
   public scopeBlend = 1.0;
 
   private brassList: EjectedBrass[] = [];
+  private sharedBrassGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.042, 6);
   private worldScene: THREE.Scene;
   private audio: AsmrAudioEngine;
 
@@ -167,15 +168,22 @@ export class SuppressedRifle {
   }
 
   public setAds(ads: boolean): void {
-    this.isAds = ads;
+    if (this.isAds !== ads) {
+      this.isAds = ads;
+      this.audio.playAdsToggle(ads);
+    }
   }
 
   public toggleAds(): void {
     this.isAds = !this.isAds;
+    this.audio.playAdsToggle(this.isAds);
   }
 
   public setHoldingBreath(hold: boolean): void {
-    this.isHoldingBreath = hold;
+    if (this.isHoldingBreath !== hold) {
+      this.isHoldingBreath = hold;
+      this.audio.playBreath(hold ? 'INHALE' : 'EXHALE');
+    }
   }
 
   public stepZoom(dir: 1 | -1): void {
@@ -209,7 +217,7 @@ export class SuppressedRifle {
     if (next !== this.zeroIndex) {
       this.zeroIndex = next;
       this.config.zeroMeters = ZERO_LEVELS[this.zeroIndex];
-      this.audio.playZoomClick();
+      this.audio.playTurretClick();
     }
   }
 
@@ -259,9 +267,8 @@ export class SuppressedRifle {
   }
 
   private spawnBrass(cameraQuat: THREE.Quaternion, cameraPos: THREE.Vector3): void {
-    const geo = new THREE.CylinderGeometry(0.006, 0.006, 0.042, 6);
     const mat = createThermalMaterial({ temperature: 0.98, coreTemperature: 1.0 });
-    const mesh = new THREE.Mesh(geo, mat);
+    const mesh = new THREE.Mesh(this.sharedBrassGeo, mat);
 
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cameraQuat);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cameraQuat);
@@ -416,7 +423,6 @@ export class SuppressedRifle {
       setThermalTemperature(b.mat, t, t);
       if (b.age > 12) {
         this.worldScene.remove(b.mesh);
-        b.mesh.geometry.dispose();
         b.mat.dispose();
         this.brassList.splice(i, 1);
       }

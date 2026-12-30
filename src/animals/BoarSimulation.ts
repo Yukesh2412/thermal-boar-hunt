@@ -6,7 +6,7 @@ import { createThermalMaterial, setThermalTemperature } from '../thermal/Thermal
 import { BoarBehaviorState, BoarHitboxResult, HitZone, WoundKind } from '../types';
 
 export type BoarSoundEvent = {
-  kind: 'SQUEAL' | 'GRUNT';
+  kind: 'SQUEAL' | 'GRUNT' | 'RUSTLE';
   position: THREE.Vector3;
   delaySec?: number;
   force?: boolean;
@@ -161,6 +161,13 @@ export class BoarSimulation {
     while (boar.group.children.length > 0) {
       boar.group.remove(boar.group.children[0]);
     }
+    // Dispose replaced fallback ShaderMaterials to avoid leaking WebGL programs
+    if (boar.extremityMat && boar.extremityMat !== boar.coreMat) {
+      boar.extremityMat.dispose();
+    }
+    if (boar.coreMat) {
+      boar.coreMat.dispose();
+    }
     boar.legs = [];
 
     const cloned = SkeletonUtils.clone(this.template.scene);
@@ -169,10 +176,10 @@ export class BoarSimulation {
         const mesh = obj as THREE.Mesh;
         const isSkinned = Boolean((obj as THREE.SkinnedMesh).isSkinnedMesh);
         boar.coreMat = createThermalMaterial({
-          temperature: 0.87,
-          coreTemperature: 0.99,
-          noiseScale: 6.0,
-          noiseAmplitude: 0.04,
+          temperature: 0.42,
+          coreTemperature: 0.72,
+          noiseScale: 6.5,
+          noiseAmplitude: 0.045,
           skinned: isSkinned,
           extremityCooling: true,
         });
@@ -708,11 +715,11 @@ export class BoarSimulation {
         }
 
         boar.temperature = Math.max(0.24, boar.temperature - dt * 0.016);
-        const coreT = 0.22 + boar.temperature * 0.75;
-        const extT = 0.2 + boar.temperature * 0.6;
-        setThermalTemperature(boar.coreMat, coreT - 0.08, coreT);
+        const coreT = 0.2 + boar.temperature * 0.52;
+        const edgeT = 0.18 + boar.temperature * 0.24;
+        setThermalTemperature(boar.coreMat, edgeT, coreT);
         if (boar.extremityMat !== boar.coreMat) {
-          setThermalTemperature(boar.extremityMat, extT - 0.08, extT);
+          setThermalTemperature(boar.extremityMat, edgeT * 0.92, coreT * 0.88);
         }
         continue;
       }
@@ -793,6 +800,8 @@ export class BoarSimulation {
           boar.soundTimer = 3.2 + Math.random() * 4.5;
           if (Math.random() < 0.32) {
             this.onBoarSound?.({ kind: 'GRUNT', position: boar.position.clone() });
+          } else {
+            this.onBoarSound?.({ kind: 'RUSTLE', position: boar.position.clone() });
           }
         }
         if (Math.random() < dt * 5) {

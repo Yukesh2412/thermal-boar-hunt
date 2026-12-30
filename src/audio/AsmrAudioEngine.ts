@@ -16,15 +16,21 @@ export class AsmrAudioEngine {
       | 'boar_grunt'
       | 'boar_squeal'
       | 'bolt_chamber'
-      | 'mag_reload',
+      | 'mag_reload'
+      | 'owl_hoot'
+      | 'grass_rustle'
+      | 'night_crickets',
       AudioBuffer
     >
   > = {};
   private lastGruntTime = -10;
   private lastSquealTime = -10;
+  private lastRustleTime = -10;
   private ambienceStarted = false;
+  private realCricketsPlaying = false;
   private samplesLoading = false;
   private cricketTimer: number | null = null;
+  private owlTimer: number | null = null;
 
   public unlock(): void {
     if (!this.ctx) {
@@ -87,13 +93,41 @@ export class AsmrAudioEngine {
       loadFirstOk('mag_reload', ['/sfx/mag_reload_hq.wav', '/sfx/mag_reload.wav']),
       loadFirstOk('boar_grunt', ['/sfx/boar_grunt.ogg']),
       loadFirstOk('boar_squeal', ['/sfx/boar_squeal.ogg']),
+      loadFirstOk('owl_hoot', ['/sfx/owl_hoot.ogg']),
+      loadFirstOk('grass_rustle', ['/sfx/grass_rustle.ogg']),
+      loadFirstOk('night_crickets', ['/sfx/night_crickets.ogg']),
     ]);
+
+    this.startRealNightCrickets();
+  }
+
+  private startRealNightCrickets(): void {
+    if (!this.ctx || !this.masterGain || this.realCricketsPlaying) return;
+    const buf = this.samples.night_crickets;
+    if (!buf) return;
+    this.realCricketsPlaying = true;
+    if (this.cricketTimer !== null) {
+      window.clearInterval(this.cricketTimer);
+      this.cricketTimer = null;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const g = this.ctx.createGain();
+    g.gain.value = 0.16;
+    src.connect(g);
+    g.connect(this.masterGain);
+    src.start();
   }
 
   public dispose(): void {
     if (this.cricketTimer !== null) {
       window.clearInterval(this.cricketTimer);
       this.cricketTimer = null;
+    }
+    if (this.owlTimer !== null) {
+      window.clearInterval(this.owlTimer);
+      this.owlTimer = null;
     }
     if (this.ctx) {
       void this.ctx.close();
@@ -203,11 +237,131 @@ export class AsmrAudioEngine {
     windSrc.start();
 
     this.cricketTimer = window.setInterval(() => {
-      if (!this.ctx || this.ctx.state !== 'running') return;
+      if (!this.ctx || this.ctx.state !== 'running' || this.realCricketsPlaying) return;
       if (Math.random() < 0.72) {
         this.playCricketChirp((Math.random() - 0.5) * 1.5);
       }
     }, 680);
+
+    // Occasional distant owl hoot in the far woodline
+    this.owlTimer = window.setInterval(() => {
+      if (!this.ctx || this.ctx.state !== 'running') return;
+      if (Math.random() < 0.45) {
+        this.playOwlHoot();
+      }
+    }, 24000);
+  }
+
+  private playOwlHoot(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const sample = this.samples.owl_hoot;
+    if (!sample) return;
+    const pan = (Math.random() < 0.5 ? -1 : 1) * (0.45 + Math.random() * 0.45);
+    const bus = this.createDistanceBus(190 + Math.random() * 90, pan);
+    const src = this.ctx.createBufferSource();
+    src.buffer = sample;
+    src.playbackRate.value = 0.94 + Math.random() * 0.1;
+    const g = this.ctx.createGain();
+    g.gain.value = 0.34;
+    src.connect(g);
+    g.connect(bus);
+    src.start();
+  }
+
+  /** Real grass rustling when boars bolt through tall pasture grass */
+  public playGrassRustle(distanceMeters: number, pan = 0): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastRustleTime < 0.9) return;
+    this.lastRustleTime = now;
+
+    const sample = this.samples.grass_rustle;
+    const bus = this.createDistanceBus(distanceMeters, pan);
+    if (sample) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = sample;
+      src.playbackRate.value = 0.9 + Math.random() * 0.22;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.65;
+      src.connect(g);
+      g.connect(bus);
+      src.start();
+      return;
+    }
+
+    if (!this.noiseBuffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 1800;
+    f.Q.value = 0.9;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    src.connect(f);
+    f.connect(g);
+    g.connect(bus);
+    src.start(now, Math.random() * 0.5, 0.34);
+  }
+
+  /** Close-mic soft breath inhale / exhale when holding breath */
+  public playBreath(phase: 'INHALE' | 'EXHALE'): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const dur = phase === 'INHALE' ? 0.34 : 0.42;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    if (phase === 'INHALE') {
+      filter.frequency.setValueAtTime(620, now);
+      filter.frequency.exponentialRampToValueAtTime(1180, now + dur);
+    } else {
+      filter.frequency.setValueAtTime(980, now);
+      filter.frequency.exponentialRampToValueAtTime(420, now + dur);
+    }
+    filter.Q.value = 1.6;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(phase === 'INHALE' ? 0.055 : 0.048, now + 0.09);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+    src.start(now, Math.random() * 0.6, dur + 0.02);
+  }
+
+  /** Subtle cheek-weld cloth brush & rubber eyecup seal on ADS toggle */
+  public playAdsToggle(entering: boolean): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(entering ? 780 : 1020, now);
+    filter.frequency.exponentialRampToValueAtTime(entering ? 1240 : 640, now + 0.16);
+    filter.Q.value = 1.1;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.065, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+    src.start(now, Math.random() * 0.4, 0.18);
+  }
+
+  /** Tactile 3-tick scope turret detent when adjusting zero */
+  public playTurretClick(): void {
+    this.playMetallicClick(3850, 0.018, 0.12, 0);
+    this.playMetallicClick(4100, 0.018, 0.1, 0.042);
+    this.playMetallicClick(3700, 0.02, 0.12, 0.084);
   }
 
   private playCricketChirp(pan: number): void {

@@ -51,19 +51,22 @@ export const ThermalPostShader = {
     }
 
     vec3 mapPalette(float t, int pal) {
-      // Slight S-curve contrast boost typical of 640x480 / 1024x768 thermal sensors
-      float c = smoothstep(0.04, 0.96, t);
-      c = pow(c, 0.92);
+      // Soft-knee thermal dynamic range so hot animal cores retain internal anatomical detail
+      float x = clamp(t, 0.0, 1.0);
+      float c = smoothstep(0.03, 0.99, x);
+      // Gentle shoulder compression prevents 0.80..1.0 from clipping to flat solid white
+      c = c / (c + (1.0 - c) * 0.72 + 0.08);
+      c = pow(clamp(c, 0.0, 1.0), 0.96);
 
       if (pal == 1) {
-        // Black-Hot: hot targets are dark ink, cool terrain is light gray
+        // Black-Hot: crisp dark charcoal-ink targets against cool slate-gray terrain
         float inv = 1.0 - c;
-        return vec3(inv * 0.92, inv * 0.94, inv * 0.96);
+        return vec3(inv * 0.91, inv * 0.93, inv * 0.96);
       } else if (pal == 2) {
         return ironbow(c);
       }
-      // White-Hot: cool terrain is deep charcoal, hot targets glow crisp white
-      return vec3(c * 0.96, c * 0.98, c * 1.0);
+      // White-Hot: cool deep-slate background, rich mid-gray bristle coat, crisp warm-white vitals
+      return mix(vec3(0.04, 0.05, 0.07), vec3(0.95, 0.97, 0.99), c);
     }
 
     void main() {
@@ -83,9 +86,9 @@ export const ThermalPostShader = {
       float n4 = texture2D(tDiffuse, distortedUv - vec2(0.0, texel.y)).r;
       float neighborAvg = (n1 + n2 + n3 + n4) * 0.25;
 
-      // Pulsar-style "Detail Boost" (unsharp mask) + subtle hot-target bloom
-      float detailBoost = (temp - neighborAvg) * 0.55;
-      float hotBloom = max(0.0, neighborAvg - 0.68) * 0.28;
+      // Pulsar-style "Detail Boost" (unsharp mask) + restrained IR bloom only on true hotspots
+      float detailBoost = (temp - neighborAvg) * 0.62;
+      float hotBloom = max(0.0, neighborAvg - 0.84) * 0.14;
       temp = clamp(temp + detailBoost + hotBloom, 0.0, 1.0);
 
       // Micro-bolometer sensor grain + faint horizontal scanlines
@@ -125,8 +128,9 @@ export const ThermalPostShader = {
         col = mix(col, reticleCol, reticleMask * 0.88);
       }
 
-      // Scope tube vignette + eye-relief shadow on recoil
-      float scopeRadius = mix(1.25, 0.43, uScopeAmount);
+      // Scope tube vignette + eye-relief shadow (responsive to portrait & landscape mobile screens)
+      float maxFitRadius = min(0.45, uAspect * 0.46);
+      float scopeRadius = mix(1.25, maxFitRadius, uScopeAmount);
       vec2 eyePos = centered - uEyeReliefOffset;
       float eyeDist = length(eyePos);
       float vignette = 1.0 - smoothstep(scopeRadius - 0.025, scopeRadius + 0.015, eyeDist);
