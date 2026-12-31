@@ -81,9 +81,9 @@ export class MobileControls {
     document.body.appendChild(this.container);
     this.updateZoomSlider(3.0);
 
-    if (isMobileDevice()) {
-      this.show();
-    }
+    // Controls stay hidden behind the engagement prompt. They appear once the
+    // player has actually entered the optic, avoiding prompt/button overlap and
+    // stopping taps on invisible-under-overlay controls from stealing input.
 
     document.addEventListener('fullscreenchange', () => this.syncFullscreenLabel());
     document.addEventListener('webkitfullscreenchange', () => this.syncFullscreenLabel());
@@ -169,6 +169,13 @@ export class MobileControls {
     if (this.isVisible) return;
     this.isVisible = true;
     this.container.style.display = 'block';
+    this.syncResponsiveLayout();
+  }
+
+  public hide(): void {
+    if (!this.isVisible) return;
+    this.isVisible = false;
+    this.container.style.display = 'none';
   }
 
   public get visible(): boolean {

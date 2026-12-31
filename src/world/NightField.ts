@@ -57,6 +57,38 @@ function createCrossedGrassGeometry(): THREE.BufferGeometry {
   return mergeGeometries(blades, false)!;
 }
 
+/**
+ * Splits a set of instance transforms into spatial cells so Three's frustum
+ * culling can reject whole patches instead of submitting every tree/bush/grass
+ * instance across the entire 500 m field on every frame.
+ */
+function createChunkedInstances(
+  geometry: THREE.BufferGeometry,
+  material: THREE.Material,
+  matrices: THREE.Matrix4[],
+  cellSize: number
+): THREE.Group {
+  const buckets = new Map<string, THREE.Matrix4[]>();
+  for (const matrix of matrices) {
+    const x = matrix.elements[12];
+    const z = matrix.elements[14];
+    const key = `${Math.floor(x / cellSize)}:${Math.floor(z / cellSize)}`;
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(matrix);
+    else buckets.set(key, [matrix]);
+  }
+
+  const root = new THREE.Group();
+  for (const bucket of buckets.values()) {
+    const mesh = new THREE.InstancedMesh(geometry, material, bucket.length);
+    for (let i = 0; i < bucket.length; i++) mesh.setMatrixAt(i, bucket[i]);
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    root.add(mesh);
+  }
+  return root;
+}
+
 function extractMergedGeometry(root: THREE.Object3D): THREE.BufferGeometry | null {
   const geos: THREE.BufferGeometry[] = [];
   root.updateMatrixWorld(true);
@@ -83,7 +115,10 @@ export function createNightField(): NightFieldResult {
   const group = new THREE.Group();
   const swayMaterials: THREE.ShaderMaterial[] = [];
 
-  // Cold night sky dome (larger than terrain so horizon never clips)
+  // Cold night sky dome (larger than terrain so horizon never clips).
+  // Drawn after all opaque geometry with depth testing but no depth write, so
+  // early-Z rejects the full-screen thermal sky fragment wherever terrain or
+  // vegetation already covered the pixel.
   const skyGeo = new THREE.SphereGeometry(720, 20, 14);
   const skyMat = createThermalMaterial({
     temperature: 0.05,
@@ -91,8 +126,13 @@ export function createNightField(): NightFieldResult {
     noiseScale: 0.04,
     noiseAmplitude: 0.02,
     side: THREE.BackSide,
+    simpleNoise: true,
   });
-  group.add(new THREE.Mesh(skyGeo, skyMat));
+  skyMat.depthWrite = false;
+  const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+  skyMesh.renderOrder = 1000;
+  skyMesh.frustumCulled = false;
+  group.add(skyMesh);
 
   // Rolling ranch terrain (1000m x 1000m, higher-res 160x160 grid for crisp swales & ridges)
   const terrainGeo = new THREE.PlaneGeometry(1000, 1000, 160, 160);
@@ -163,9 +203,10 @@ export function createNightField(): NightFieldResult {
     noiseScale: 1.5,
     noiseAmplitude: 0.05,
     windSway: true,
+    simpleNoise: true,
   });
   swayMaterials.push(grassMat);
-  const grassMesh = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
+  const grassMatrices: THREE.Matrix4[] = [];
 
   for (let i = 0; i < grassCount; i++) {
     let x = 0;
@@ -193,9 +234,9 @@ export function createNightField(): NightFieldResult {
     const s = 0.65 + rand() * 1.25;
     dummy.scale.set(s, 0.7 + rand() * 0.95, s);
     dummy.updateMatrix();
-    grassMesh.setMatrixAt(i, dummy.matrix);
+    grassMatrices.push(dummy.matrix.clone());
   }
-  group.add(grassMesh);
+  group.add(createChunkedInstances(grassGeo, grassMat, grassMatrices, 64));
 
   // Fallback placeholder woodline (replaced by real oak-tree.glb, pine-tree.glb, bush.glb)
   const fallbackTrees = new THREE.Group();
@@ -210,6 +251,7 @@ export function createNightField(): NightFieldResult {
     coreTemperature: 0.18,
     noiseScale: 0.9,
     noiseAmplitude: 0.05,
+    simpleNoise: true,
   });
 
   const treeCount = 145;
@@ -218,8 +260,6 @@ export function createNightField(): NightFieldResult {
   trunkGeo.translate(0, 2.4, 0);
   const canopyGeo = new THREE.DodecahedronGeometry(2.5, 1);
   canopyGeo.translate(0, 5.4, 0);
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-  const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, treeCount);
 
   for (let i = 0; i < treeCount; i++) {
     const flank = rand();
@@ -245,10 +285,11 @@ export function createNightField(): NightFieldResult {
     dummy.scale.set(scale, scale * (0.85 + rand() * 0.45), scale);
     dummy.updateMatrix();
     treeMatrices.push(dummy.matrix.clone());
-    trunks.setMatrixAt(i, dummy.matrix);
-    canopies.setMatrixAt(i, dummy.matrix);
   }
-  fallbackTrees.add(trunks, canopies);
+  fallbackTrees.add(
+    createChunkedInstances(trunkGeo, trunkMat, treeMatrices, 96),
+    createChunkedInstances(canopyGeo, canopyMat, treeMatrices, 96)
+  );
   group.add(fallbackTrees);
 
   // Fence line posts + wooden horizontal rails across mid-field (~85m)
@@ -387,6 +428,7 @@ export function createNightField(): NightFieldResult {
       noiseScale: 1.2,
       noiseAmplitude: 0.05,
       vegetationGradient: true,
+      simpleNoise: true,
     });
     const bushThermalMat = createThermalMaterial({
       temperature: 0.15,
@@ -394,20 +436,16 @@ export function createNightField(): NightFieldResult {
       noiseScale: 2.2,
       noiseAmplitude: 0.05,
       windSway: true,
+      simpleNoise: true,
     });
     swayMaterials.push(bushThermalMat);
 
     if (oakGeo && pineGeo) {
       const half = Math.floor(treeMatrices.length / 2);
-      const oaks = new THREE.InstancedMesh(oakGeo, treeThermalMat, half);
-      const pines = new THREE.InstancedMesh(pineGeo, treeThermalMat, treeMatrices.length - half);
-      for (let i = 0; i < half; i++) {
-        oaks.setMatrixAt(i, treeMatrices[i]);
-      }
-      for (let i = half; i < treeMatrices.length; i++) {
-        pines.setMatrixAt(i - half, treeMatrices[i]);
-      }
-      group.add(oaks, pines);
+      group.add(
+        createChunkedInstances(oakGeo, treeThermalMat, treeMatrices.slice(0, half), 96),
+        createChunkedInstances(pineGeo, treeThermalMat, treeMatrices.slice(half), 96)
+      );
       group.remove(fallbackTrees);
       // Free GPU memory for replaced placeholder woodline
       trunkGeo.dispose();
@@ -417,9 +455,7 @@ export function createNightField(): NightFieldResult {
     }
 
     if (bushGeo) {
-      const bushes = new THREE.InstancedMesh(bushGeo, bushThermalMat, bushMatrices.length);
-      bushMatrices.forEach((m, idx) => bushes.setMatrixAt(idx, m));
-      group.add(bushes);
+      group.add(createChunkedInstances(bushGeo, bushThermalMat, bushMatrices, 72));
     }
   };
 

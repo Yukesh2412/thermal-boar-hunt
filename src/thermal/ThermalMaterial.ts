@@ -17,6 +17,8 @@ export interface ThermalMaterialOptions {
   terrainBiome?: boolean;
   /** Vertical heat gradient for real trees/bushes (warmer trunks, cooler canopy) */
   vegetationGradient?: boolean;
+  /** Cheaper micro-variation for grass/sky/foliage covering many pixels */
+  simpleNoise?: boolean;
 }
 
 /**
@@ -40,6 +42,7 @@ export function createThermalMaterial(
     windSway = false,
     terrainBiome = false,
     vegetationGradient = false,
+    simpleNoise = false,
   } = options;
 
   const defines: Record<string, string> = {};
@@ -47,6 +50,7 @@ export function createThermalMaterial(
   if (windSway) defines.USE_WIND_SWAY = '1';
   if (terrainBiome) defines.USE_TERRAIN_BIOME = '1';
   if (vegetationGradient) defines.USE_VEGETATION_GRADIENT = '1';
+  if (simpleNoise) defines.USE_SIMPLE_THERMAL = '1';
 
   return new THREE.ShaderMaterial({
     transparent,
@@ -70,6 +74,10 @@ export function createThermalMaterial(
       varying vec3 vLocalPos;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
+      varying float vAtmo;
+      varying float vTerrainScale;
+      varying float vTerrainOffset;
+      varying float vCropScale;
 
       void main() {
         vLocalPos = position;
@@ -95,6 +103,40 @@ export function createThermalMaterial(
         #endif
         worldPos = modelMatrix * worldPos;
         vWorldPos = worldPos.xyz;
+        // Distance haze varies slowly across a triangle; evaluate it once per vertex.
+        vAtmo = exp(-length(cameraPosition - worldPos.xyz) * 0.00055);
+
+        // Terrain biome masks are broad, smooth fields. Evaluate the expensive
+        // trig/smoothsteps per vertex and pass an affine base-temperature
+        // transform to the fragment shader. Only micro-detail and crop rows
+        // remain per-pixel.
+        #ifdef USE_TERRAIN_BIOME
+          float swale = smoothstep(-1.35, 0.55, worldPos.y);
+          float trailWave = abs(sin(worldPos.x * 0.042 + sin(worldPos.z * 0.032) * 1.9));
+          float dirtTrail = 1.0 - smoothstep(0.0, 0.13, trailWave);
+          float wallow = smoothstep(
+            0.68,
+            0.92,
+            sin(worldPos.x * 0.085) * cos(worldPos.z * 0.075 + 0.8)
+          );
+          float trailK = dirtTrail * 0.62;
+          float wallowK = wallow * 0.45;
+
+          // Sequential mixes: t = A * base + B, then add cropRows afterward
+          // weighted by the masks that follow it.
+          float A = swale;
+          float B = (1.0 - swale) * 0.095;
+          float cropScale = swale;
+          A *= 1.0 - trailK;
+          B = B * (1.0 - trailK) + 0.285 * trailK;
+          cropScale *= 1.0 - trailK;
+          A *= 1.0 - wallowK;
+          B = B * (1.0 - wallowK) + 0.30 * wallowK;
+          cropScale *= 1.0 - wallowK;
+          vTerrainScale = A;
+          vTerrainOffset = B;
+          vCropScale = cropScale;
+        #endif
 
         vec4 mvPosition = viewMatrix * worldPos;
         vViewDir = normalize(-mvPosition.xyz);
@@ -113,13 +155,30 @@ export function createThermalMaterial(
       varying vec3 vLocalPos;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
+      varying float vAtmo;
+      varying float vTerrainScale;
+      varying float vTerrainOffset;
+      varying float vCropScale;
 
-      // Fast procedural thermal micro-variation (zero 3D grid lookups)
-      float fastThermalNoise(vec3 p) {
-        float a = sin(p.x * 1.7 + sin(p.z * 1.3)) * cos(p.z * 1.9 + p.y * 2.1);
-        float b = fract(sin(dot(floor(p * 3.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-        return a * 0.35 + (b - 0.5) * 0.65;
-      }
+      #ifdef USE_SIMPLE_THERMAL
+        // Foliage/sky variant: cheaper than the cell hash but still carries
+        // high-frequency thermal mottling so canopies/grass do not smear into
+        // flat blurry blobs.
+        float fastThermalNoise(vec3 p) {
+          float a = sin(p.x * 1.7 + p.z * 1.3 + p.y * 2.1);
+          float b = sin(p.x * 9.7 + p.z * 11.3 + p.y * 7.9) *
+                    sin(p.z * 13.1 - p.y * 9.3 + p.x * 6.7);
+          return a * 0.45 + b * 0.55;
+        }
+      #else
+        // High-frequency thermal sensor mottling. The cell hash provides the
+        // crisp granular detail that previously made terrain and boar fur pop.
+        float fastThermalNoise(vec3 p) {
+          float a = sin(p.x * 1.7 + sin(p.z * 1.3)) * cos(p.z * 1.9 + p.y * 2.1);
+          float b = fract(sin(dot(floor(p * 3.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+          return a * 0.35 + (b - 0.5) * 0.65;
+        }
+      #endif
 
       void main() {
         float facing = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
@@ -147,16 +206,21 @@ export function createThermalMaterial(
           float legScale = mix(0.42, 1.0, legMask);
 
           // 3. Hot shoulder/neck/vitals core pocket (+Z = 0.05..0.44, mid height)
-          float vitalsZ = exp(-pow((z - 0.22) / 0.26, 2.0));
-          float vitalsY = exp(-pow((y - 0.50) / 0.16, 2.0));
+          float vz = (z - 0.22) / 0.26;
+          float vy = (y - 0.50) / 0.16;
+          float vitalsZ = exp(-vz * vz);
+          float vitalsY = exp(-vy * vy);
           float vitalsBoost = vitalsZ * vitalsY * 0.24;
 
           // 4. Warm underbelly/armpit/groin thin-hair strip
-          float bellyMask = exp(-pow((y - 0.34) / 0.09, 2.0)) * smoothstep(-0.45, 0.35, z);
+          float bellyDist = (y - 0.34) / 0.09;
+          float bellyMask = exp(-bellyDist * bellyDist) * smoothstep(-0.45, 0.35, z);
           float bellyBoost = bellyMask * 0.14;
 
           // 5. Head/eye warmth vs distinctly cooler wet snout tip & rump/tail tip
-          float eyeHeadBoost = exp(-pow((z - 0.48) / 0.14, 2.0)) * exp(-pow((y - 0.56) / 0.12, 2.0)) * 0.18;
+          float eyeZ = (z - 0.48) / 0.14;
+          float eyeY = (y - 0.56) / 0.12;
+          float eyeHeadBoost = exp(-eyeZ * eyeZ) * exp(-eyeY * eyeY) * 0.18;
           float wetSnoutCool = smoothstep(0.60, 0.74, z);
           float tailRumpCool = smoothstep(-0.48, -0.74, z);
           float tipScale = mix(1.0, 0.62, wetSnoutCool) * mix(1.0, 0.72, tailRumpCool);
@@ -169,31 +233,16 @@ export function createThermalMaterial(
         #endif
 
         #ifdef USE_TERRAIN_BIOME
-          // 1. Cool damp creek beds / low swales
-          float swale = smoothstep(-1.35, 0.55, vWorldPos.y);
-          baseT = mix(0.095, baseT, swale);
-
-          // 2. Subtle agricultural crop/mower row striping common in real night hog fields
+          // Swale / dirt trail / wallow were folded per-vertex into this affine
+          // transform. Crop rows stay per-pixel so the striping remains crisp.
           float cropRows = sin(vWorldPos.x * 0.42 + vWorldPos.z * 0.06) * 0.014;
-          baseT += cropRows * swale;
-
-          // 3. Winding warmer hog-rooting dirt trail
-          float trailWave = abs(sin(vWorldPos.x * 0.042 + sin(vWorldPos.z * 0.032) * 1.9));
-          float dirtTrail = 1.0 - smoothstep(0.0, 0.13, trailWave);
-          baseT = mix(baseT, 0.285, dirtTrail * 0.62);
-
-          // 4. Patchy warm mud wallows & exposed soil pockets
-          float wallow = smoothstep(0.68, 0.92, sin(vWorldPos.x * 0.085) * cos(vWorldPos.z * 0.075 + 0.8));
-          baseT = mix(baseT, 0.30, wallow * 0.45);
+          baseT = vTerrainScale * baseT + vTerrainOffset + vCropScale * cropRows;
         #endif
 
         float detail = fastThermalNoise(vWorldPos * uNoiseScale) * uNoiseAmp;
 
-        float dist = length(cameraPosition - vWorldPos);
-        float atmo = exp(-dist * 0.00055);
         float ambientT = 0.16;
-
-        float finalT = mix(ambientT, clamp(baseT + detail, 0.0, 1.0), atmo);
+        float finalT = mix(ambientT, clamp(baseT + detail, 0.0, 1.0), vAtmo);
         gl_FragColor = vec4(finalT, finalT, finalT, uOpacity);
       }
     `,

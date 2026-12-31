@@ -50,6 +50,10 @@ export interface BoarInstance {
   zigZagTimer: number;
   hitJoltTimer: number;
   downSide: number;
+  /** Cached terrain normal so grazing boars do not sample 4 heights every frame. */
+  terrainNormal: THREE.Vector3;
+  terrainNormalX: number;
+  terrainNormalZ: number;
 }
 
 export interface ThermalParticle {
@@ -105,12 +109,20 @@ export class BoarSimulation {
     coreTemperature: 0.99,
   });
 
-  // Reusable scratch vectors for terrain normal alignment
+  // Pools: firing/wounding repeatedly used to allocate meshes, materials and
+  // vectors inside the render loop. Reuse the same 44 spills and particle slots.
+  private dustParticlePool: ThermalParticle[] = [];
+  private bloodParticlePool: ThermalParticle[] = [];
+  private spillPool: BloodSpill[] = [];
+
+  // Reusable scratch vectors for terrain normal alignment and movement.
   private tmpUp = new THREE.Vector3(0, 1, 0);
-  private tmpNormal = new THREE.Vector3();
   private tmpSlopeQuat = new THREE.Quaternion();
   private tmpYawQuat = new THREE.Quaternion();
   private tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  private tmpDir = new THREE.Vector3();
+  private tmpMouthPos = new THREE.Vector3();
+  private tmpTarget = new THREE.Vector3();
 
   constructor(getTerrainY: (x: number, z: number) => number) {
     this.getTerrainY = getTerrainY;
@@ -185,7 +197,10 @@ export class BoarSimulation {
         });
         boar.extremityMat = boar.coreMat;
         mesh.material = boar.coreMat;
-        mesh.frustumCulled = false;
+        mesh.frustumCulled = true;
+        if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+          (obj as THREE.SkinnedMesh).computeBoundingSphere();
+        }
       }
     });
 
@@ -357,6 +372,9 @@ export class BoarSimulation {
       zigZagTimer: 0.8 + Math.random() * 0.8,
       hitJoltTimer: 0,
       downSide: Math.random() < 0.5 ? 1 : -1,
+      terrainNormal: new THREE.Vector3(0, 1, 0),
+      terrainNormalX: Number.NaN,
+      terrainNormalZ: Number.NaN,
     };
 
     if (this.template) {
@@ -466,7 +484,7 @@ export class BoarSimulation {
     zone: HitZone,
     hitPoint: THREE.Vector3,
     impactDir?: THREE.Vector3
-  ): void {
+  ): { killed: boolean; zone: HitZone } {
     this.spawnBloodShards(hitPoint, zone === 'VITALS' || zone === 'HEAD' ? 11 : 7, impactDir);
     boar.pendingFleeOrigin = null;
     boar.reactionDelay = 0;
@@ -546,6 +564,7 @@ export class BoarSimulation {
     }
 
     this.alertNear(hitPoint, 54, true);
+    return { killed: boar.state === 'DOWNED', zone };
   }
 
   public alertNear(origin: THREE.Vector3, radius: number, immediateFlee = false): void {
@@ -579,28 +598,47 @@ export class BoarSimulation {
     }
   }
 
+  private acquireParticle(isBlood: boolean): ThermalParticle {
+    const pool = isBlood ? this.bloodParticlePool : this.dustParticlePool;
+    let particle = pool.pop();
+    if (!particle) {
+      const mesh = new THREE.Mesh(
+        isBlood ? this.bloodShardGeo : this.particleGeo,
+        isBlood ? this.sharedBloodMat : this.sharedDustMat
+      );
+      particle = { mesh, vel: new THREE.Vector3(), age: 0, maxAge: 0, isBlood };
+    }
+    particle.age = 0;
+    particle.vel.set(0, 0, 0);
+    particle.mesh.scale.setScalar(1);
+    particle.mesh.rotation.set(0, 0, 0);
+    this.group.add(particle.mesh);
+    return particle;
+  }
+
+  private releaseParticleAt(index: number): void {
+    const particle = this.particles[index];
+    this.group.remove(particle.mesh);
+    this.particles.splice(index, 1);
+    if (particle.isBlood) this.bloodParticlePool.push(particle);
+    else this.dustParticlePool.push(particle);
+  }
+
   public spawnBloodShards(origin: THREE.Vector3, count: number, impactDir?: THREE.Vector3): void {
     for (let i = 0; i < count; i++) {
       if (this.particles.length > 68) break;
-      const mesh = new THREE.Mesh(this.bloodShardGeo, this.sharedBloodMat);
-      mesh.position.copy(origin);
-      this.group.add(mesh);
-
-      const vel = new THREE.Vector3(
+      const particle = this.acquireParticle(true);
+      particle.mesh.position.copy(origin);
+      particle.vel.set(
         (Math.random() - 0.5) * 3.8,
         1.2 + Math.random() * 2.6,
         (Math.random() - 0.5) * 3.8
       );
       if (impactDir) {
-        vel.addScaledVector(impactDir, 1.8 + Math.random() * 1.8);
+        particle.vel.addScaledVector(impactDir, 1.8 + Math.random() * 1.8);
       }
-      this.particles.push({
-        mesh,
-        vel,
-        age: 0,
-        maxAge: 0.9,
-        isBlood: true,
-      });
+      particle.maxAge = 0.9;
+      this.particles.push(particle);
     }
   }
 
@@ -608,38 +646,36 @@ export class BoarSimulation {
     if (this.bloodSpills.length >= 44) {
       const oldest = this.bloodSpills.shift()!;
       this.group.remove(oldest.mesh);
-      oldest.mat.dispose();
+      this.spillPool.push(oldest);
     }
-    const mat = createThermalMaterial({
-      temperature: 0.88,
-      coreTemperature: 0.94,
-    });
-    const mesh = new THREE.Mesh(this.spillGeo, mat);
-    mesh.position.set(x, this.getTerrainY(x, z) + 0.02, z);
-    mesh.scale.setScalar(scale * (0.7 + Math.random() * 0.65));
-    this.group.add(mesh);
-    this.bloodSpills.push({ mesh, mat, age: 0, maxAge: 28 });
+    let spill = this.spillPool.pop();
+    if (!spill) {
+      const mat = createThermalMaterial({
+        temperature: 0.88,
+        coreTemperature: 0.94,
+      });
+      const mesh = new THREE.Mesh(this.spillGeo, mat);
+      spill = { mesh, mat, age: 0, maxAge: 28 };
+    }
+    spill.age = 0;
+    spill.mesh.position.set(x, this.getTerrainY(x, z) + 0.02, z);
+    spill.mesh.scale.setScalar(scale * (0.7 + Math.random() * 0.65));
+    this.group.add(spill.mesh);
+    this.bloodSpills.push(spill);
   }
 
   public spawnThermalSplash(origin: THREE.Vector3, count: number): void {
     if (this.particles.length > 68) return;
     for (let i = 0; i < count; i++) {
-      const mesh = new THREE.Mesh(this.particleGeo, this.sharedDustMat);
-      mesh.position.copy(origin);
-      this.group.add(mesh);
-
-      const vel = new THREE.Vector3(
+      const particle = this.acquireParticle(false);
+      particle.mesh.position.copy(origin);
+      particle.vel.set(
         (Math.random() - 0.5) * 2.8,
         1.1 + Math.random() * 2.1,
         (Math.random() - 0.5) * 2.8
       );
-      this.particles.push({
-        mesh,
-        vel,
-        age: 0,
-        maxAge: 0.45 + Math.random() * 0.3,
-        isBlood: false,
-      });
+      particle.maxAge = 0.45 + Math.random() * 0.3;
+      this.particles.push(particle);
     }
   }
 
@@ -647,13 +683,20 @@ export class BoarSimulation {
     const eps = 0.55;
     const x = boar.position.x;
     const z = boar.position.z;
-    const hL = this.getTerrainY(x - eps, z);
-    const hR = this.getTerrainY(x + eps, z);
-    const hD = this.getTerrainY(x, z - eps);
-    const hU = this.getTerrainY(x, z + eps);
 
-    this.tmpNormal.set(hL - hR, 2 * eps, hD - hU).normalize();
-    this.tmpSlopeQuat.setFromUnitVectors(this.tmpUp, this.tmpNormal);
+    // The slope changes slowly compared with a walking boar; recompute only
+    // after meaningful horizontal movement and reuse the normal otherwise.
+    if (x !== boar.terrainNormalX || z !== boar.terrainNormalZ) {
+      const hL = this.getTerrainY(x - eps, z);
+      const hR = this.getTerrainY(x + eps, z);
+      const hD = this.getTerrainY(x, z - eps);
+      const hU = this.getTerrainY(x, z + eps);
+      boar.terrainNormal.set(hL - hR, 2 * eps, hD - hU).normalize();
+      boar.terrainNormalX = x;
+      boar.terrainNormalZ = z;
+    }
+
+    this.tmpSlopeQuat.setFromUnitVectors(this.tmpUp, boar.terrainNormal);
     this.tmpEuler.set(extraPitch, boar.heading, extraRoll, 'YXZ');
     this.tmpYawQuat.setFromEuler(this.tmpEuler);
     boar.group.quaternion.copy(this.tmpSlopeQuat).multiply(this.tmpYawQuat);
@@ -730,11 +773,11 @@ export class BoarSimulation {
 
       if (boar.breathTimer <= 0 && (boar.state === 'GRAZING' || boar.state === 'ALERT')) {
         boar.breathTimer = 4 + Math.random() * 4;
-        const forward = new THREE.Vector3(Math.sin(boar.heading), 0, Math.cos(boar.heading));
-        const mouthPos = boar.position
-          .clone()
-          .add(new THREE.Vector3(0, 0.48 * boar.scale, 0))
-          .addScaledVector(forward, 0.76 * boar.scale);
+        this.tmpDir.set(Math.sin(boar.heading), 0, Math.cos(boar.heading));
+        const mouthPos = this.tmpMouthPos
+          .copy(boar.position)
+          .addScaledVector(this.tmpUp, 0.48 * boar.scale)
+          .addScaledVector(this.tmpDir, 0.76 * boar.scale);
         this.spawnThermalSplash(mouthPos, 1);
       }
 
@@ -787,9 +830,9 @@ export class BoarSimulation {
         if (boar.zigZagTimer <= 0) {
           boar.zigZagTimer = 0.9 + Math.random() * 1.1;
           const weave = (Math.random() - 0.5) * 0.55;
-          const dir = new THREE.Vector3(Math.sin(boar.heading + weave), 0, Math.cos(boar.heading + weave));
-          const tx = THREE.MathUtils.clamp(boar.position.x + dir.x * 50, -250, 250);
-          const tz = THREE.MathUtils.clamp(boar.position.z + dir.z * 50, -400, -40);
+          this.tmpDir.set(Math.sin(boar.heading + weave), 0, Math.cos(boar.heading + weave));
+          const tx = THREE.MathUtils.clamp(boar.position.x + this.tmpDir.x * 50, -250, 250);
+          const tz = THREE.MathUtils.clamp(boar.position.z + this.tmpDir.z * 50, -400, -40);
           boar.targetPos.set(tx, 0, tz);
         }
 
@@ -820,9 +863,9 @@ export class BoarSimulation {
           boar.zigZagTimer =
             boar.woundKind === 'LIMBS' ? 0.65 + Math.random() * 0.55 : 0.9 + Math.random() * 0.7;
           const jitter = (Math.random() - 0.5) * 0.65;
-          const dir = new THREE.Vector3(Math.sin(boar.heading + jitter), 0, Math.cos(boar.heading + jitter));
-          const tx = THREE.MathUtils.clamp(boar.position.x + dir.x * 30, -250, 250);
-          const tz = THREE.MathUtils.clamp(boar.position.z + dir.z * 30, -400, -40);
+          this.tmpDir.set(Math.sin(boar.heading + jitter), 0, Math.cos(boar.heading + jitter));
+          const tx = THREE.MathUtils.clamp(boar.position.x + this.tmpDir.x * 30, -250, 250);
+          const tz = THREE.MathUtils.clamp(boar.position.z + this.tmpDir.z * 30, -400, -40);
           boar.targetPos.set(tx, 0, tz);
         }
 
@@ -863,7 +906,7 @@ export class BoarSimulation {
 
       let targetBank = 0;
       if (boar.speed > 0.05) {
-        const toTarget = boar.targetPos.clone().sub(boar.position);
+        const toTarget = this.tmpTarget.copy(boar.targetPos).sub(boar.position);
         toTarget.y = 0;
         if (toTarget.lengthSq() > 0.1) {
           const desiredHeading = Math.atan2(toTarget.x, toTarget.z);
@@ -914,14 +957,12 @@ export class BoarSimulation {
         const groundY = this.getTerrainY(p.mesh.position.x, p.mesh.position.z);
         if (p.mesh.position.y <= groundY) {
           this.spawnBloodSpill(p.mesh.position.x, p.mesh.position.z, 0.9);
-          this.group.remove(p.mesh);
-          this.particles.splice(i, 1);
+          this.releaseParticleAt(i);
           continue;
         }
       }
       if (p.age >= p.maxAge) {
-        this.group.remove(p.mesh);
-        this.particles.splice(i, 1);
+        this.releaseParticleAt(i);
       }
     }
 
@@ -932,8 +973,8 @@ export class BoarSimulation {
       setThermalTemperature(s.mat, cool, cool + 0.04);
       if (s.age >= s.maxAge) {
         this.group.remove(s.mesh);
-        s.mat.dispose();
         this.bloodSpills.splice(i, 1);
+        this.spillPool.push(s);
       }
     }
   }

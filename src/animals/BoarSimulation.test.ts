@@ -22,7 +22,8 @@ describe('BoarSimulation', () => {
     expect(hit!.boar.id).toBe(boar.id);
     expect(hit!.result.zone).toBe('VITALS');
 
-    sim.applyHit(hit!.boar, hit!.result.zone!, hit!.result.point!, new THREE.Vector3(1, 0, 0));
+    const result = sim.applyHit(hit!.boar, hit!.result.zone!, hit!.result.point!, new THREE.Vector3(1, 0, 0));
+    expect(result).toEqual({ killed: true, zone: 'VITALS' });
     expect(boar.state).toBe('DOWNED');
     // Nearby boar reacts after a staggered organic delay
     for (let i = 0; i < 12; i++) {
@@ -61,7 +62,8 @@ describe('BoarSimulation', () => {
     expect(hit).not.toBeNull();
     expect(hit!.result.zone).toBe('LIMBS');
 
-    sim.applyHit(hit!.boar, hit!.result.zone!, hit!.result.point!);
+    const result = sim.applyHit(hit!.boar, hit!.result.zone!, hit!.result.point!);
+    expect(result.killed).toBe(false);
     expect(boar.state).toBe('WOUNDED');
     expect(boar.woundKind).toBe('LIMBS');
 

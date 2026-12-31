@@ -1,17 +1,19 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { BoarSimulation } from './animals/BoarSimulation';
 import { AsmrAudioEngine } from './audio/AsmrAudioEngine';
 import { computeZeroPitch, stepBallisticInPlace } from './ballistics/Ballistics';
+import { AdaptiveQuality } from './perf/AdaptiveQuality';
+import { PerfMonitor } from './perf/PerfMonitor';
+import { computeMaxRenderScale } from './perf/RenderScale';
 import { createThermalMaterial } from './thermal/ThermalMaterial';
-import { ThermalPostShader } from './thermal/ThermalShader';
+import { ThermalPipeline } from './thermal/ThermalPipeline';
 import { ThermalPalette } from './types';
 import { OpticHud } from './ui/OpticHud';
 import { isMobileDevice, MobileControls } from './ui/MobileControls';
+import { ScopeOverlay } from './ui/ScopeOverlay';
 import { SuppressedRifle } from './weapons/SuppressedRifle';
 import { createNightField, getTerrainHeight } from './world/NightField';
+import { raycastTerrainDistance } from './world/TerrainRay';
 
 interface ActiveProjectile {
   pos: THREE.Vector3;
@@ -24,7 +26,8 @@ interface ActiveProjectile {
 
 const BASE_FOV = 52;
 
-function main(): void {
+async function main(): Promise<void> {
+  const isTouchDevice = isMobileDevice();
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(
     BASE_FOV / 3.0,
@@ -36,24 +39,43 @@ function main(): void {
   camera.position.set(0, startY, 0);
   scene.add(camera);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+  const renderer = new THREE.WebGLRenderer({
+    antialias: false,
+    alpha: false,
+    stencil: false,
+    powerPreference: 'high-performance',
+  });
   document.body.appendChild(renderer.domElement);
 
-  // Post-processing thermal sensor pipeline
-  const composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
-  const thermalPass = new ShaderPass(ThermalPostShader);
-  thermalPass.uniforms.uAspect.value = window.innerWidth / window.innerHeight;
-  composer.addPass(thermalPass);
+  // Mobile-first thermal pipeline: RGBA8 scene target + lightweight final
+  // thermal pass. Resolution is DPR-aware and pixel-budgeted so the canvas is
+  // as crisp as the native-DOM controls; AdaptiveQuality scales this ceiling.
+  const pipeline = new ThermalPipeline(renderer);
+  const thermalUniforms = pipeline.uniforms;
+
+  // Quality tiers are fractions of the device-aware ceiling below. Mobile
+  // starts at full ceiling (no more soft 0.9x-CSS default) and steps down only
+  // after sustained frame-time pressure.
+  const qualityScales = [0.55, 0.68, 0.8, 0.9, 1.0];
+  const adaptiveQuality = new AdaptiveQuality({
+    scales: qualityScales,
+    initialIndex: qualityScales.length - 1,
+  });
+  let maxRenderScale = computeMaxRenderScale(
+    window.innerWidth,
+    window.innerHeight,
+    window.devicePixelRatio || 1,
+    isTouchDevice
+  );
+  pipeline.setRenderScale(maxRenderScale * adaptiveQuality.currentScale);
+  const perfMonitor = new PerfMonitor(
+    new URLSearchParams(window.location.search).has('perf'),
+    adaptiveQuality.currentIndex
+  );
 
   // World, Audio, Rifle, Boar Sounders, Optic HUD
   const field = createNightField();
   scene.add(field.group);
-  void field.loadRealVegetation().catch((err) => {
-    console.warn('Could not load real vegetation GLBs:', err);
-  });
 
   const audio = new AsmrAudioEngine();
   const rifle = new SuppressedRifle(scene, audio);
@@ -74,12 +96,10 @@ function main(): void {
       audio.playBoarGrunt(dist, pan, ev.delaySec ?? 0);
     }
   };
-  void boars.loadRealBoarModel('/models/wild-boar.glb').catch((err) => {
-    console.warn('Could not load /models/wild-boar.glb, using procedural fallback:', err);
-  });
   scene.add(boars.group);
 
-  const hud = new OpticHud();
+  const hud = new OpticHud(isTouchDevice);
+  const scopeOverlay = new ScopeOverlay();
 
   // State
   let yaw = 0;
@@ -93,9 +113,10 @@ function main(): void {
   const tracerGeo = new THREE.SphereGeometry(0.032, 6, 6);
   const tracerMat = createThermalMaterial({ temperature: 1.0, coreTemperature: 1.0 });
 
-  const raycaster = new THREE.Raycaster();
   const clickCapture = document.getElementById('click-capture') as HTMLDivElement;
+  const promptEl = clickCapture.querySelector('.optic-prompt') as HTMLDivElement | null;
   const keyHelp = document.getElementById('key-help') as HTMLDivElement;
+  let prepared = false;
 
   const triggerNuc = () => {
     nucPulse = 1.0;
@@ -103,7 +124,7 @@ function main(): void {
   };
 
   const triggerFire = () => {
-    if (rifle.tryFire()) {
+    if (rifle.tryFire(camera.quaternion, camera.position)) {
       spawnBullet();
       const subsonic = rifle.getStatus().ammoType === '300_SUB';
       const muzzleGasPos = camera.position
@@ -122,16 +143,12 @@ function main(): void {
     pitch = THREE.MathUtils.clamp(pitch - dy * sens, -0.55, 0.45);
   };
 
-  const isTouchDevice = isMobileDevice();
-  if (isTouchDevice) {
-    const prompt = clickCapture.querySelector('.optic-prompt');
-    if (prompt) prompt.textContent = 'TAP TO ENGAGE OPTIC (FULLSCREEN)';
-  }
-
   const mobileControls = new MobileControls(renderer.domElement, {
     onUnlockAudio: () => {
+      if (!prepared) return;
       audio.unlock();
       clickCapture.classList.add('hidden');
+      hud.setVisible(true);
     },
     onAimDelta: (dx, dy) => applyAimDelta(dx, dy, 0.0034),
     onFire: triggerFire,
@@ -146,7 +163,7 @@ function main(): void {
     onHoldBreath: (hold) => rifle.setHoldingBreath(hold),
     onCyclePalette: () => {
       palette = ((palette + 1) % 3) as ThermalPalette;
-      thermalPass.uniforms.uPalette.value = palette;
+      thermalUniforms.uPalette.value = palette;
       audio.playZoomClick();
     },
     onToggleAmmo: () => rifle.toggleAmmoType(),
@@ -155,9 +172,12 @@ function main(): void {
   });
 
   clickCapture.addEventListener('click', () => {
+    if (!prepared) return;
     audio.unlock();
+    hud.setVisible(true);
     if (isTouchDevice) {
       clickCapture.classList.add('hidden');
+      mobileControls.show();
       void mobileControls.toggleFullscreen();
       return;
     }
@@ -211,7 +231,7 @@ function main(): void {
         break;
       case 'KeyP':
         palette = ((palette + 1) % 3) as ThermalPalette;
-        thermalPass.uniforms.uPalette.value = palette;
+        thermalUniforms.uPalette.value = palette;
         audio.playZoomClick();
         break;
       case 'KeyT':
@@ -268,6 +288,7 @@ function main(): void {
       subsonic: status.ammoType === '300_SUB',
       zipPlayed: false,
     });
+    scopeOverlay.triggerFire();
   }
 
   const handleResize = () => {
@@ -275,9 +296,18 @@ function main(): void {
     const h = window.visualViewport?.height ?? window.innerHeight;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setSize(w, h);
-    composer.setSize(w, h);
-    thermalPass.uniforms.uAspect.value = w / h;
+    pipeline.setSize(w, h);
+    scopeOverlay.resize(w, h);
+    const nextMaxRenderScale = computeMaxRenderScale(
+      w,
+      h,
+      window.devicePixelRatio || 1,
+      isTouchDevice
+    );
+    if (Math.abs(nextMaxRenderScale - maxRenderScale) > 0.001) {
+      maxRenderScale = nextMaxRenderScale;
+      pipeline.setRenderScale(maxRenderScale * adaptiveQuality.currentScale);
+    }
   };
   handleResize();
   window.addEventListener('resize', handleResize);
@@ -288,20 +318,28 @@ function main(): void {
     window.setTimeout(handleResize, 120);
   });
 
-  const clock = new THREE.Clock();
+  const clock = new THREE.Clock(false);
   const windSpeed = field.wind.length();
-  const centerNdc = new THREE.Vector2(0, 0);
   const camEuler = new THREE.Euler(0, 0, 0, 'YXZ');
   const prevPos = new THREE.Vector3();
   const tmpRight = new THREE.Vector3();
   const tmpVec = new THREE.Vector3();
   const tmpImpactDir = new THREE.Vector3();
+  const lrfDir = new THREE.Vector3();
   let lrfTimer = 0;
   let lrfMeters: number | null = null;
 
   function animate(): void {
     requestAnimationFrame(animate);
-    const dt = Math.min(0.05, clock.getDelta());
+    const rawDt = clock.getDelta();
+    const dt = Math.min(0.05, rawDt);
+    const time = clock.elapsedTime;
+
+    // Adaptive resolution: drop quickly under sustained overload, climb only
+    // after seconds of headroom. Do not resize mid-shot or during NUC shutter.
+    const busy = projectiles.length > 0 || nucPulse > 0.2 || rifle.isTransitioning;
+    const quality = adaptiveQuality.update(rawDt, busy);
+    if (quality.changed) pipeline.setRenderScale(maxRenderScale * quality.scale);
 
     rifle.update(dt, getTerrainHeight);
     boars.update(dt);
@@ -360,7 +398,13 @@ function main(): void {
           1
         );
         tmpImpactDir.copy(p.vel).normalize();
-        boars.applyHit(boarHit.boar, boarHit.result.zone, boarHit.result.point, tmpImpactDir);
+        const hitResult = boars.applyHit(
+          boarHit.boar,
+          boarHit.result.zone,
+          boarHit.result.point,
+          tmpImpactDir
+        );
+        scopeOverlay.triggerHit(hitResult.killed);
         audio.playImpact('BOAR', dist, pan, boarHit.result.zone);
         scene.remove(p.mesh);
         projectiles.splice(i, 1);
@@ -395,13 +439,13 @@ function main(): void {
       }
     }
 
-    // Laser rangefinder update at ~6 Hz (terrain raycast only; skips heavy SkinnedMesh traversal)
+    // Laser rangefinder at ~6 Hz against the analytic height field. This used
+    // to brute-force 51,200 terrain triangles on one frame every 160 ms.
     lrfTimer += dt;
     if (lrfTimer > 0.16) {
       lrfTimer = 0;
-      raycaster.setFromCamera(centerNdc, camera);
-      const hits = raycaster.intersectObject(field.terrainMesh, false);
-      lrfMeters = hits.length > 0 && hits[0].distance < 900 ? hits[0].distance : null;
+      camera.getWorldDirection(lrfDir);
+      lrfMeters = raycastTerrainDistance(camera.position, lrfDir, 900, getTerrainHeight);
     }
 
     // NUC shutter calibration timer
@@ -414,22 +458,60 @@ function main(): void {
 
     // Update shader uniforms
     for (const mat of field.swayMaterials) {
-      mat.uniforms.uTime.value = clock.elapsedTime;
+      mat.uniforms.uTime.value = time;
     }
-    thermalPass.uniforms.uTime.value = clock.elapsedTime;
-    thermalPass.uniforms.uScopeAmount.value = rifle.scopeBlend;
-    thermalPass.uniforms.uNucPulse.value = nucPulse;
-    thermalPass.uniforms.uZoomFactor.value = status.zoom;
-    thermalPass.uniforms.uEyeReliefOffset.value.set(
+    thermalUniforms.uTime.value = time;
+    thermalUniforms.uScopeAmount.value = rifle.scopeBlend;
+    thermalUniforms.uNucPulse.value = nucPulse;
+    thermalUniforms.uEyeReliefOffset.value.set(
       rifle.recoilYaw * 1.4,
       -rifle.recoilKick * 0.09
     );
+    scopeOverlay.update(dt, rifle.scopeBlend, palette);
 
     hud.update(status, palette, lrfMeters, windSpeed, nucPulse);
-    composer.render();
+    pipeline.render(scene, camera);
+
+    const res = pipeline.resolution;
+    perfMonitor.record(
+      rawDt,
+      adaptiveQuality.currentIndex,
+      pipeline.scale,
+      res.drawWidth,
+      res.drawHeight,
+      res.cssWidth,
+      res.cssHeight
+    );
   }
 
+  // Prepare all GLBs and shader programs before gameplay starts. Inserting the
+  // real boars/vegetation or compiling the first scoped view during play caused
+  // visible upload/compile hitches.
+  if (promptEl) promptEl.textContent = 'CALIBRATING OPTIC…';
+  const assetResults = await Promise.allSettled([
+    field.loadRealVegetation(),
+    boars.loadRealBoarModel('/models/wild-boar.glb'),
+  ]);
+  for (const result of assetResults) {
+    if (result.status === 'rejected') {
+      console.warn('Optional thermal asset failed to load; using fallback:', result.reason);
+    }
+  }
+  scene.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
+  try {
+    await renderer.compileAsync(scene, camera);
+  } catch (err) {
+    console.warn('Shader precompile skipped:', err);
+  }
+  prepared = true;
+  if (promptEl) {
+    promptEl.textContent = isTouchDevice
+      ? 'TAP TO ENGAGE OPTIC (FULLSCREEN)'
+      : 'CLICK TO ENGAGE OPTIC';
+  }
+  clock.start();
   animate();
 }
 
-main();
+void main();

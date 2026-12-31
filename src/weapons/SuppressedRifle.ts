@@ -6,6 +6,21 @@ import { AmmoType, ChamberState, RifleConfig, RifleStatus } from '../types';
 export const ZOOM_LEVELS = [1.5, 3.0, 6.0, 12.0, 20.0];
 export const ZERO_LEVELS = [50, 100, 150, 200, 300, 400];
 
+// Bolt-action / reload timings in seconds. After a shot the bolt cycles
+// automatically (eject casing, chamber next round); when the magazine reaches
+// 0 the rifle reloads automatically. Mid-magazine manual reload stays allowed.
+const POST_SHOT_DELAY = 0.14;
+const BOLT_UNLOCK_TIME = 0.16;
+const BOLT_PULL_TIME = 0.28;
+const BOLT_CLOSE_TIME = 0.28;
+const BOLT_CYCLE_DURATION = BOLT_UNLOCK_TIME + BOLT_PULL_TIME + BOLT_CLOSE_TIME + 0.08;
+const RELOAD_DURATION = 2.2;
+const RELOAD_DROP_TIME = 0.55;
+const RELOAD_MAG_IN_START = 1.05;
+const RELOAD_MAG_IN_TIME = 0.55;
+const RELOAD_BOLT_START = RELOAD_MAG_IN_START + RELOAD_MAG_IN_TIME;
+const RELOAD_LOCK_TIME = 1.95;
+
 interface EjectedBrass {
   mesh: THREE.Mesh;
   mat: THREE.ShaderMaterial;
@@ -21,13 +36,13 @@ export class SuppressedRifle {
   public readonly config: RifleConfig = {
     muzzleVelocity: 760,
     dragCoefficient: 0.00052,
-    magazineCapacity: 5,
+    magazineCapacity: 7,
     zeroMeters: 100,
   };
 
   private chamber: ChamberState = 'READY';
   private ammoType: AmmoType = '308_SUP';
-  private magAmmo = 5;
+  private magAmmo = 7;
   private zoomIndex = 1; // 3.0x default
   private customZoom: number | null = null;
   private zeroIndex = 1; // 100m default
@@ -44,6 +59,8 @@ export class SuppressedRifle {
   private cycleStage = 0;
   private reloadTimer = 0;
   private reloadStage = 0;
+  private postShotDelay = 0;
+  private pendingEject: { quat: THREE.Quaternion; pos: THREE.Vector3 } | null = null;
 
   public recoilPitch = 0;
   public recoilYaw = 0;
@@ -54,6 +71,21 @@ export class SuppressedRifle {
   private sharedBrassGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.042, 6);
   private worldScene: THREE.Scene;
   private audio: AsmrAudioEngine;
+
+  // Reused by HUD/input/ballistics; callers only read the current frame's view.
+  private readonly status: RifleStatus = {
+    chamber: 'READY',
+    ammoType: '308_SUP',
+    magAmmo: 7,
+    magCapacity: 7,
+    zoom: ZOOM_LEVELS[1],
+    zeroMeters: ZERO_LEVELS[1],
+    isAds: true,
+    isHoldingBreath: false,
+    barrelHeat: 0,
+  };
+  private readonly lowPos = new THREE.Vector3(0.14, -0.16, -0.26);
+  private readonly adsPos = new THREE.Vector3(0.0, -0.055, -0.18);
 
   constructor(worldScene: THREE.Scene, audio: AsmrAudioEngine) {
     this.worldScene = worldScene;
@@ -141,18 +173,22 @@ export class SuppressedRifle {
     this.root.position.set(0.11, -0.12, -0.22);
   }
 
+  public get isTransitioning(): boolean {
+    return this.chamber === 'CYCLING' || this.chamber === 'RELOADING';
+  }
+
   public getStatus(): RifleStatus {
-    return {
-      chamber: this.chamber,
-      ammoType: this.ammoType,
-      magAmmo: this.magAmmo,
-      magCapacity: this.config.magazineCapacity,
-      zoom: this.customZoom ?? ZOOM_LEVELS[this.zoomIndex],
-      zeroMeters: ZERO_LEVELS[this.zeroIndex],
-      isAds: this.isAds,
-      isHoldingBreath: this.isHoldingBreath,
-      barrelHeat: this.barrelHeat,
-    };
+    const s = this.status;
+    s.chamber = this.chamber;
+    s.ammoType = this.ammoType;
+    s.magAmmo = this.magAmmo;
+    s.magCapacity = this.config.magazineCapacity;
+    s.zoom = this.customZoom ?? ZOOM_LEVELS[this.zoomIndex];
+    s.zeroMeters = ZERO_LEVELS[this.zeroIndex];
+    s.isAds = this.isAds;
+    s.isHoldingBreath = this.isHoldingBreath;
+    s.barrelHeat = this.barrelHeat;
+    return s;
   }
 
   public toggleAmmoType(): void {
@@ -223,11 +259,24 @@ export class SuppressedRifle {
 
   /**
    * Attempts to fire. Returns true if a round was discharged.
+   * The camera pose lets the automatic bolt cycle eject hot brass from the
+   * current viewpoint without the caller having to drive the bolt manually.
    */
-  public tryFire(): boolean {
-    if (this.chamber === 'READY') {
+  public tryFire(
+    cameraWorldQuat?: THREE.Quaternion,
+    cameraWorldPos?: THREE.Vector3
+  ): boolean {
+    if (this.chamber === 'READY' && this.magAmmo > 0) {
       const subsonic = this.ammoType === '300_SUB';
       this.chamber = 'SPENT';
+      this.magAmmo = Math.max(0, this.magAmmo - 1);
+      this.postShotDelay = POST_SHOT_DELAY;
+      if (cameraWorldQuat && cameraWorldPos) {
+        this.pendingEject = {
+          quat: cameraWorldQuat.clone(),
+          pos: cameraWorldPos.clone(),
+        };
+      }
       this.barrelHeat = Math.min(1.0, this.barrelHeat + (subsonic ? 0.18 : 0.3));
       const recoilScale = subsonic ? 0.55 : 1.0;
       this.recoilPitch += (0.022 + Math.random() * 0.006) * recoilScale;
@@ -237,7 +286,9 @@ export class SuppressedRifle {
       return true;
     }
 
-    if (this.chamber === 'SPENT' || this.chamber === 'EMPTY') {
+    // During the short post-shot pause, cycling bolt, reload, or empty mag the
+    // trigger is locked. Only a genuine manual attempt on a dead chamber clicks.
+    if (this.chamber === 'EMPTY') {
       this.audio.playDryClick();
     }
     return false;
@@ -246,20 +297,40 @@ export class SuppressedRifle {
   public startBoltCycle(cameraWorldQuat: THREE.Quaternion, cameraWorldPos: THREE.Vector3): void {
     if (this.chamber === 'CYCLING' || this.chamber === 'RELOADING') return;
     if (this.chamber === 'READY') return; // already chambered
+    if (this.chamber === 'EMPTY' && this.magAmmo <= 0) {
+      this.beginReload();
+      return;
+    }
 
+    // Manual bolt work can start the cycle immediately, using the latest pose.
+    this.postShotDelay = 0;
+    this.pendingEject = { quat: cameraWorldQuat.clone(), pos: cameraWorldPos.clone() };
+    this.beginBoltCycle();
+  }
+
+  private beginBoltCycle(): void {
     this.chamber = 'CYCLING';
     this.cycleTimer = 0;
     this.cycleStage = 0;
     this.audio.playBoltUnlock();
-    this.pendingEject = { quat: cameraWorldQuat.clone(), pos: cameraWorldPos.clone() };
   }
 
-  private pendingEject: { quat: THREE.Quaternion; pos: THREE.Vector3 } | null = null;
-
   public startReload(): void {
-    if (this.chamber === 'RELOADING' || this.chamber === 'CYCLING') return;
+    if (this.chamber === 'RELOADING') return;
     if (this.magAmmo >= this.config.magazineCapacity && this.chamber === 'READY') return;
+    this.beginReload();
+  }
 
+  private beginReload(): void {
+    this.postShotDelay = 0;
+    // A live/spent case is ejected as the cycle is interrupted for a fresh mag.
+    if ((this.chamber === 'SPENT' || this.chamber === 'CYCLING') && this.pendingEject) {
+      this.spawnBrass(this.pendingEject.quat, this.pendingEject.pos);
+    }
+    this.pendingEject = null;
+    this.boltGroup.rotation.z = 0;
+    this.boltGroup.position.z = -0.24;
+    this.magMesh.position.y = -0.11;
     this.chamber = 'RELOADING';
     this.reloadTimer = 0;
     this.reloadStage = 0;
@@ -324,13 +395,29 @@ export class SuppressedRifle {
     const targetScope = this.isAds && this.chamber !== 'RELOADING' ? 1.0 : 0.0;
     this.scopeBlend = THREE.MathUtils.lerp(this.scopeBlend, targetScope, Math.min(1, dt * 12.0));
 
-    // Bolt cycle animation
+    // Brief post-shot pause, then the bolt cycles automatically so each shot
+    // is followed by a realistic casing-eject / next-round-chamber gap.
+    if (this.chamber === 'SPENT' && this.postShotDelay > 0) {
+      this.postShotDelay -= dt;
+      if (this.postShotDelay <= 0) {
+        this.postShotDelay = 0;
+        this.beginBoltCycle();
+      }
+    }
+
+    // Bolt cycle animation (eject brass, strip next round, lock down)
     if (this.chamber === 'CYCLING') {
       this.cycleTimer += dt;
-      if (this.cycleTimer < 0.12) {
-        // Unlock rotate
-        this.boltGroup.rotation.z = THREE.MathUtils.lerp(0, -1.1, this.cycleTimer / 0.12);
-      } else if (this.cycleTimer < 0.28) {
+      const pullEnd = BOLT_UNLOCK_TIME + BOLT_PULL_TIME;
+      const closeEnd = pullEnd + BOLT_CLOSE_TIME;
+      if (this.cycleTimer < BOLT_UNLOCK_TIME) {
+        this.boltGroup.rotation.z = THREE.MathUtils.lerp(
+          0,
+          -1.1,
+          this.cycleTimer / BOLT_UNLOCK_TIME
+        );
+        this.boltGroup.position.z = -0.24;
+      } else if (this.cycleTimer < pullEnd) {
         if (this.cycleStage === 0) {
           this.cycleStage = 1;
           this.audio.playBoltPull();
@@ -339,57 +426,66 @@ export class SuppressedRifle {
             this.pendingEject = null;
           }
         }
-        const p = (this.cycleTimer - 0.12) / 0.16;
+        const p = (this.cycleTimer - BOLT_UNLOCK_TIME) / BOLT_PULL_TIME;
+        this.boltGroup.rotation.z = -1.1;
         this.boltGroup.position.z = -0.24 + Math.sin(p * Math.PI) * 0.11;
-      } else if (this.cycleTimer < 0.44) {
+      } else if (this.cycleTimer < closeEnd) {
         if (this.cycleStage === 1) {
           this.cycleStage = 2;
           this.audio.playBoltLock();
         }
-        const p = (this.cycleTimer - 0.28) / 0.16;
+        const p = (this.cycleTimer - pullEnd) / BOLT_CLOSE_TIME;
         this.boltGroup.position.z = -0.24;
         this.boltGroup.rotation.z = THREE.MathUtils.lerp(-1.1, 0, p);
-      } else {
+      } else if (this.cycleTimer >= BOLT_CYCLE_DURATION) {
         this.boltGroup.rotation.z = 0;
         this.boltGroup.position.z = -0.24;
         if (this.magAmmo > 0) {
-          this.magAmmo -= 1;
           this.chamber = 'READY';
         } else {
           this.chamber = 'EMPTY';
+          this.beginReload();
         }
       }
-    }
-
-    // Reload animation
-    if (this.chamber === 'RELOADING') {
+    } else if (this.chamber === 'RELOADING') {
+      // Reload is only complete at the end of the full animation; the rifle
+      // cannot fire or be re-reloaded while the swap/charging sequence runs.
       this.reloadTimer += dt;
-      if (this.reloadTimer < 0.55) {
-        this.magMesh.position.y = -0.11 - (this.reloadTimer / 0.55) * 0.16;
-      } else if (this.reloadTimer < 1.1) {
+      const t = this.reloadTimer;
+      const magInEnd = RELOAD_MAG_IN_START + RELOAD_MAG_IN_TIME;
+      if (t < RELOAD_DROP_TIME) {
+        this.magMesh.position.y = -0.11 - (t / RELOAD_DROP_TIME) * 0.16;
+      } else if (t < RELOAD_MAG_IN_START) {
+        this.magMesh.position.y = -0.27;
+      } else if (t < magInEnd) {
         if (this.reloadStage === 0) {
           this.reloadStage = 1;
           this.audio.playMagIn();
         }
-        const p = (this.reloadTimer - 0.55) / 0.55;
+        const p = (t - RELOAD_MAG_IN_START) / RELOAD_MAG_IN_TIME;
         this.magMesh.position.y = -0.27 + p * 0.16;
+      } else if (t < RELOAD_DURATION) {
+        this.magMesh.position.y = -0.11;
+        if (this.reloadStage === 1 && t >= RELOAD_BOLT_START) {
+          this.reloadStage = 2;
+          this.audio.playBoltPull();
+        }
+        if (this.reloadStage === 2 && t >= RELOAD_LOCK_TIME) {
+          this.reloadStage = 3;
+          this.audio.playBoltLock();
+        }
       } else {
         this.magMesh.position.y = -0.11;
         this.magAmmo = this.config.magazineCapacity;
-        if (this.magAmmo > 0) {
-          this.magAmmo -= 1;
-          this.chamber = 'READY';
-          this.audio.playBoltLock();
-        } else {
-          this.chamber = 'EMPTY';
-        }
+        this.chamber = this.magAmmo > 0 ? 'READY' : 'EMPTY';
+        if (this.reloadStage < 3) this.audio.playBoltLock();
+        this.reloadStage = 0;
       }
     }
 
-    // Rifle position in low-ready vs ADS
-    const lowPos = new THREE.Vector3(0.14, -0.16, -0.26);
-    const adsPos = new THREE.Vector3(0.0, -0.055, -0.18 + this.recoilKick * 0.045);
-    this.root.position.lerpVectors(lowPos, adsPos, this.scopeBlend);
+    // Rifle position in low-ready vs ADS (scratch vectors, zero per-frame GC)
+    this.adsPos.set(0.0, -0.055, -0.18 + this.recoilKick * 0.045);
+    this.root.position.lerpVectors(this.lowPos, this.adsPos, this.scopeBlend);
     this.root.visible = this.scopeBlend < 0.92;
 
     // Update ejected brass cooling & physics
