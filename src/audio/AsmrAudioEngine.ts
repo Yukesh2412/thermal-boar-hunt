@@ -1,8 +1,11 @@
 /**
- * Hybrid Sample + Procedural Web Audio ASMR & Spatial Foley Engine.
- * Uses layered procedural Kar98k-style gunshot synthesis, 48kHz bolt-action
- * cycle (/sfx/bolt_cycle_hq.ogg), stereo magazine reload (/sfx/mag_reload_hq.wav),
- * and real boar vocalizations, blended into a shared Outdoor Field ConvolverNode.
+ * Hybrid Real-Recording + Web Audio ASMR & Spatial Foley Engine.
+ * Uses CC0 real recordings: the .308 SUP shot is the approved open-field
+ * variant (RAW silenced shot pitched +3 st with balanced dry echoes baked in),
+ * .300 SUB keeps the raw subsonic sample, and the bolt/reload/.30 shell-bounce
+ * foley comes from real recordings (see public/sfx/CREDITS.md). Environment
+ * sounds (crickets, wind, owl) stay on their own layers. Procedural synthesis
+ * is retained only as a fallback when a sample fails to load.
  */
 export class AsmrAudioEngine {
   private ctx: AudioContext | null = null;
@@ -15,8 +18,17 @@ export class AsmrAudioEngine {
     Record<
       | 'boar_grunt'
       | 'boar_squeal'
-      | 'bolt_chamber'
-      | 'mag_reload'
+      | 'rifle_shot_wild'
+      | 'rifle_shot_sub'
+      | 'shell_30_1'
+      | 'shell_30_2'
+      | 'bolt_unlock'
+      | 'bolt_pull'
+      | 'bolt_lock'
+      | 'rifle_mag_out'
+      | 'rifle_mag_in'
+      | 'brass_casing_1'
+      | 'brass_casing_2'
       | 'owl_hoot'
       | 'grass_rustle'
       | 'night_crickets',
@@ -26,6 +38,7 @@ export class AsmrAudioEngine {
   private lastGruntTime = -10;
   private lastSquealTime = -10;
   private lastRustleTime = -10;
+  private shellDropCount = 0;
   private ambienceStarted = false;
   private realCricketsPlaying = false;
   private samplesLoading = false;
@@ -89,8 +102,17 @@ export class AsmrAudioEngine {
     };
 
     await Promise.all([
-      loadFirstOk('bolt_chamber', ['/sfx/bolt_cycle_hq.ogg', '/sfx/bolt_chamber.wav']),
-      loadFirstOk('mag_reload', ['/sfx/mag_reload_hq.wav', '/sfx/mag_reload.wav']),
+      loadFirstOk('rifle_shot_wild', ['/sfx/rifle_shot_wild.ogg']),
+      loadFirstOk('rifle_shot_sub', ['/sfx/rifle_shot_sub.ogg']),
+      loadFirstOk('shell_30_1', ['/sfx/shell_30_01.ogg']),
+      loadFirstOk('shell_30_2', ['/sfx/shell_30_02.ogg']),
+      loadFirstOk('bolt_unlock', ['/sfx/bolt_unlock.ogg']),
+      loadFirstOk('bolt_pull', ['/sfx/bolt_pull.ogg']),
+      loadFirstOk('bolt_lock', ['/sfx/bolt_lock.ogg']),
+      loadFirstOk('rifle_mag_out', ['/sfx/rifle_mag_out.ogg']),
+      loadFirstOk('rifle_mag_in', ['/sfx/rifle_mag_in.ogg']),
+      loadFirstOk('brass_casing_1', ['/sfx/brass_casing_01.ogg']),
+      loadFirstOk('brass_casing_2', ['/sfx/brass_casing_02.ogg']),
       loadFirstOk('boar_grunt', ['/sfx/boar_grunt.ogg']),
       loadFirstOk('boar_squeal', ['/sfx/boar_squeal.ogg']),
       loadFirstOk('owl_hoot', ['/sfx/owl_hoot.ogg']),
@@ -401,15 +423,59 @@ export class AsmrAudioEngine {
   }
 
   /**
-   * Layered procedural Kar98k-style gunshot synthesis blended into the outdoor field:
-   * 1) Crisp supersonic snap/crack transient
-   * 2) Tight chest-punch low-end transient (with soft saturation)
-   * 3) Exponentially decaying propellant blast tail
-   * 4) Shared ConvolverNode outdoor field reverb
+   * .308 SUP plays the approved open-field recording (`rifle_shot_wild.ogg`):
+   * RAW silenced shot (qubodup, CC0) pitched +3 semitones with balanced,
+   * progressively low-passed echoes baked straight into the sample. Nothing is
+   * layered on top (no bell/ting, no synthetic crack) and it bypasses the
+   * shared convolver so the baked echoes are not doubled; the sound stays dry
+   * of environment ambience. `.300 SUB` keeps the raw silenced recording with a
+   * closed-down low-pass and a light reverb send. Procedural synthesis is kept
+   * only as a fallback when the sample has not finished loading yet.
    */
   public playSuppressedShot(subsonic = false): void {
-    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
+
+    if (!subsonic) {
+      const wildShot = this.samples.rifle_shot_wild;
+      if (wildShot) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = wildShot;
+        src.playbackRate.value = 1;
+        const gain = this.ctx.createGain();
+        gain.gain.value = 0.95;
+        src.connect(gain);
+        gain.connect(this.masterGain);
+        src.start(now);
+        return;
+      }
+    } else {
+      const subShot = this.samples.rifle_shot_sub;
+      if (subShot) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = subShot;
+        src.playbackRate.value = 0.98 + Math.random() * 0.04;
+        const gain = this.ctx.createGain();
+        gain.gain.value = 0.58;
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 3400;
+        lp.Q.value = 0.5;
+        src.connect(lp);
+        lp.connect(gain);
+        gain.connect(this.masterGain);
+        if (this.outdoorReverb) {
+          const wetSend = this.ctx.createGain();
+          wetSend.gain.value = 0.14;
+          gain.connect(wetSend);
+          wetSend.connect(this.outdoorReverb);
+        }
+        src.start(now);
+        return;
+      }
+    }
+
+    if (!this.noiseBuffer) return;
 
     const shotBus = this.ctx.createGain();
     shotBus.gain.value = subsonic ? 0.62 : 0.9;
@@ -555,30 +621,120 @@ export class AsmrAudioEngine {
     osc.stop(start + 0.18);
   }
 
-  public playBoltUnlock(): void {
-    this.playMetallicClick(2950, 0.045, 0.22);
+  /** Play a one-shot loaded sample through the master bus (0 if unavailable). */
+  private playOneShotSample(
+    sample: AudioBuffer | undefined,
+    volume: number,
+    rate: number,
+    maxDuration?: number
+  ): boolean {
+    if (!this.ctx || !this.masterGain || !sample) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = sample;
+    src.playbackRate.value = rate;
+    const g = this.ctx.createGain();
+    g.gain.value = volume;
+    src.connect(g);
+    g.connect(this.masterGain);
+    const duration = maxDuration === undefined ? undefined : Math.min(maxDuration, sample.duration);
+    if (duration !== undefined) {
+      src.start(this.ctx.currentTime, 0, duration);
+    } else {
+      src.start();
+    }
+    return true;
   }
 
+  /** Real Mosin Nagant bolt lift/unlock clack (Zott820, CC0) */
+  public playBoltUnlock(): void {
+    if (!this.playOneShotSample(this.samples.bolt_unlock, 0.51, 0.98 + Math.random() * 0.06)) {
+      this.playMetallicClick(2950, 0.045, 0.22);
+    }
+  }
+
+  /** Real bolt extraction / strip-round slide (Zott820, CC0) */
   public playBoltPull(): void {
-    if (!this.ctx || !this.masterGain) return;
-    const sample = this.samples.bolt_chamber;
-    if (sample) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = sample;
-      src.playbackRate.value = 0.98 + Math.random() * 0.06;
-      const g = this.ctx.createGain();
-      g.gain.value = 0.65;
-      src.connect(g);
-      g.connect(this.masterGain);
-      src.start(0, 0, Math.min(0.55, sample.duration));
-    } else {
+    if (!this.playOneShotSample(this.samples.bolt_pull, 0.56, 0.98 + Math.random() * 0.05)) {
       this.playMetallicClick(2200, 0.09, 0.18);
     }
   }
 
-  /** Crisp high-Q metallic tink when ejected hot brass bounces on the ground */
+  /**
+   * Real .30 shell drop/bounce takes (Danwardvs, CC0) with a subtle close-mic
+   * brass trace (GrayJoy, CC0). Each take already contains a complete series
+   * of bounces, so only the first ground contact triggers it; subsequent
+   * physics bounces are already represented in the take. The earlier
+   * per-bounce casing samples and synth clicks remain as the fallback path.
+   */
   public playBrassBounce(bounceIndex: number): void {
     if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+
+    if (bounceIndex === 0) {
+      const useFirst = this.shellDropCount % 2 === 0;
+      const shellSample = useFirst
+        ? (this.samples.shell_30_1 ?? this.samples.shell_30_2)
+        : (this.samples.shell_30_2 ?? this.samples.shell_30_1);
+      if (shellSample) {
+        this.shellDropCount += 1;
+        const src = this.ctx.createBufferSource();
+        src.buffer = shellSample;
+        src.playbackRate.value = 1;
+        const g = this.ctx.createGain();
+        g.gain.value = useFirst ? 0.45 : 0.43;
+        const panner = this.ctx.createStereoPanner();
+        panner.pan.value = 0.3;
+        src.connect(g);
+        g.connect(panner);
+        panner.connect(this.masterGain);
+        src.start(now);
+
+        // Trace brass sparkle mixed ~9 dB under the .30 take in the approved sequence.
+        const traceSample = useFirst
+          ? (this.samples.brass_casing_1 ?? this.samples.brass_casing_2)
+          : (this.samples.brass_casing_2 ?? this.samples.brass_casing_1);
+        if (traceSample) {
+          const trace = this.ctx.createBufferSource();
+          trace.buffer = traceSample;
+          trace.playbackRate.value = 1;
+          const tg = this.ctx.createGain();
+          tg.gain.value = useFirst ? 0.125 : 0.105;
+          const tp = this.ctx.createStereoPanner();
+          tp.pan.value = useFirst ? 0.3 : 0.34;
+          trace.connect(tg);
+          tg.connect(tp);
+          tp.connect(this.masterGain);
+          trace.start(now);
+        }
+        return;
+      }
+    } else if (this.samples.shell_30_1 || this.samples.shell_30_2) {
+      return; // bounce sequence is already inside the sample
+    }
+
+    const sample =
+      bounceIndex % 2 === 0
+        ? (this.samples.brass_casing_1 ?? this.samples.brass_casing_2)
+        : (this.samples.brass_casing_2 ?? this.samples.brass_casing_1);
+
+    if (sample) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = sample;
+      src.playbackRate.value = 0.96 + Math.random() * 0.08 + bounceIndex * 0.015;
+      // Soften the concrete brightness for outdoor grass/soil.
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 7600;
+      lp.Q.value = 0.4;
+      const g = this.ctx.createGain();
+      g.gain.value = Math.max(0.03, 0.34 * Math.pow(0.58, bounceIndex));
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.masterGain);
+      src.start(now);
+      return;
+    }
+
     const vol = Math.max(0.018, 0.075 * Math.pow(0.55, bounceIndex));
     const baseFreq = 4100 + bounceIndex * 320 + Math.random() * 450;
     this.playMetallicClick(baseFreq, 0.036, vol, 0);
@@ -613,28 +769,24 @@ export class AsmrAudioEngine {
     src.start(now, Math.random() * 0.4, 0.18);
   }
 
+  /** Real bolt handle-down lock clack (Zott820, CC0) */
   public playBoltLock(): void {
-    this.playMetallicClick(1650, 0.055, 0.18, 0);
-    this.playMetallicClick(720, 0.07, 0.2, 0.03);
+    if (!this.playOneShotSample(this.samples.bolt_lock, 0.57, 0.99 + Math.random() * 0.04)) {
+      this.playMetallicClick(1650, 0.055, 0.18, 0);
+      this.playMetallicClick(720, 0.07, 0.2, 0.03);
+    }
   }
 
+  /** Real Sauer 404 magazine release / withdrawal (moosegravy, CC0) */
   public playMagOut(): void {
-    this.playMetallicClick(1450, 0.05, 0.16, 0);
+    if (!this.playOneShotSample(this.samples.rifle_mag_out, 0.75, 0.97 + Math.random() * 0.06)) {
+      this.playMetallicClick(1450, 0.05, 0.16, 0);
+    }
   }
 
+  /** Real Sauer 404 magazine insertion / lock-in (moosegravy, CC0) */
   public playMagIn(): void {
-    if (!this.ctx || !this.masterGain) return;
-    const sample = this.samples.mag_reload;
-    if (sample) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = sample;
-      src.playbackRate.value = 0.98 + Math.random() * 0.04;
-      const g = this.ctx.createGain();
-      g.gain.value = 0.72;
-      src.connect(g);
-      g.connect(this.masterGain);
-      src.start();
-    } else {
+    if (!this.playOneShotSample(this.samples.rifle_mag_in, 0.88, 0.97 + Math.random() * 0.05)) {
       this.playMetallicClick(380, 0.09, 0.28, 0);
     }
   }

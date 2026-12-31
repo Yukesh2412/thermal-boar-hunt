@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suppressed Hunting Rifle — Layered Audio Preview</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b0e11; --panel:#12171c; --line:#243038; --txt:#e8eef2; --dim:#93a4ae; --accent:#8fe36b; --warm:#ffb454; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { padding:28px clamp(16px,4vw,48px) 18px; border-bottom:1px solid var(--line); background:linear-gradient(180deg,#10161b,#0b0e11); }
+  h1 { margin:0 0 6px; font-size:clamp(20px,2.6vw,30px); letter-spacing:.2px; }
+  header p { margin:4px 0; color:var(--dim); max-width:900px; }
+  main { max-width:1100px; margin:0 auto; padding:24px clamp(16px,4vw,48px) 70px; }
+  h2 { margin:34px 0 4px; font-size:18px; color:var(--accent); }
+  h2:first-child { margin-top:0; }
+  .sub { color:var(--dim); margin:0 0 14px; font-size:13.5px; }
+  .grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 15px 13px; display:flex; flex-direction:column; gap:9px; }
+  .card.big { border-color:#3a4d3a; box-shadow:0 0 0 1px rgba(143,227,107,.08) inset; }
+  .card h3 { margin:0; font-size:15.5px; line-height:1.3; }
+  .card p { margin:0; color:var(--dim); font-size:12.8px; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; letter-spacing:.6px; text-transform:uppercase; color:#0b0e11; background:var(--accent); border-radius:4px; padding:1px 6px; margin-right:6px; vertical-align:1px; }
+  .tag.warm { background:var(--warm); }
+  .tag.ghost { background:#2a3944; color:#c7d6df; }
+  .row { display:flex; align-items:center; gap:9px; }
+  button.play { flex:0 0 auto; border:0; border-radius:9px; background:var(--accent); color:#0b0e11; font-weight:700; font-size:13.5px; padding:9px 14px; cursor:pointer; }
+  button.play:hover { filter:brightness(1.1); }
+  button.play:active { transform:translateY(1px); }
+  audio { width:100%; height:34px; }
+  .note { background:#10161b; border-left:3px solid var(--warm); padding:11px 14px; border-radius:0 8px 8px 0; color:#cfdae1; font-size:13.5px; margin:14px 0 0; }
+  code { background:#1b242b; padding:1px 5px; border-radius:4px; font-size:12.5px; }
+  a { color:var(--accent); }
+  footer { color:var(--dim); font-size:12.5px; margin-top:34px; border-top:1px solid var(--line); padding-top:14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Suppressed Hunting Rifle — ASMR Layer Preview</h1>
+  <p>Click <b>Play</b> on any card. Only one clip plays at a time. All files are preserved renders in <code>audio-lab/drafts/</code> (kept outside <code>public/</code>, not bundled into the game build).</p>
+  <p>Layer recipe: real CC0 suppressed shot body + synthesized supersonic crack (2–8 kHz) + synthesized steel/can ring (~1.9–7.6 kHz) + low thump + real bolt foley + real brass bounce + delayed impact thwack + outdoor reflections.</p>
+</header>
+<main>
+
+  <h2>1 · Full layered mixes</h2>
+  <p class="sub">A/B the two shot characters. Supersonic = crack + strong steel ping. Subsonic (.300 SUB) = pfft, no crack, faint ping, louder impact.</p>
+  <div class="grid">
+    <div class="card big">
+      <h3><span class="tag">Supersonic</span>Layered ASMR shot</h3>
+      <p>Body 0.72 · crack 0.52 · ping 0.21 · thump 0.27 · bolt 0.14/0.30/0.58s · brass 0.72/0.88/1.04s · impact 0.23s</p>
+      <div class="row"><button class="play" data-a="a_sup">▶ Play</button><audio id="a_sup" controls preload="auto" src="drafts/preview_supersonic_layered.ogg"></audio></div>
+      <p>Lossless WAV: <a href="drafts/preview_supersonic_layered.wav" target="_blank">preview_supersonic_layered.wav</a></p>
+    </div>
+    <div class="card big">
+      <h3><span class="tag warm">Subsonic .300 SUB</span>Layered ASMR shot</h3>
+      <p>Body LP 5.2k 0.72 · pfft 0.46 · ping 0.075 · thump 0.34 · bolt · brass · impact 0.42</p>
+      <div class="row"><button class="play" data-a="a_sub">▶ Play</button><audio id="a_sub" controls preload="auto" src="drafts/preview_subsonic_layered.ogg"></audio></div>
+      <p>Lossless WAV: <a href="drafts/preview_subsonic_layered.wav" target="_blank">preview_subsonic_layered.wav</a></p>
+    </div>
+    <div class="card big">
+      <h3><span class="tag ghost">Supersonic ×2</span>Bolt rhythm / double shot</h3>
+      <p>Second shot at 1.04 s, right as the bolt closes — the thermal-hunting follow-up cadence.</p>
+      <div class="row"><button class="play" data-a="a_sup2">▶ Play</button><audio id="a_sup2" controls preload="auto" src="drafts/preview_supersonic_double.ogg"></audio></div>
+    </div>
+    <div class="card big">
+      <h3><span class="tag ghost">Subsonic ×2</span>Bolt rhythm / double shot</h3>
+      <p>Same cadence with the subsonic pfft shot character.</p>
+      <div class="row"><button class="play" data-a="a_sub2">▶ Play</button><audio id="a_sub2" controls preload="auto" src="drafts/preview_subsonic_double.ogg"></audio></div>
+    </div>
+  </div>
+
+  <h2>2 · Supersonic layers — solo (hear each piece)</h2>
+  <p class="sub">Each stem is normalized to −2 dBFS for easy audition; in the full mix the levels above apply.</p>
+  <div class="grid">
+    <div class="card"><h3><span class="tag ghost">1</span>Real suppressed shot body</h3><p>CC0 “Silenced Sniper Rifle” sample (qubodup) + outdoor reflections.</p><div class="row"><button class="play" data-a="s_sup_body">▶ Play</button><audio id="s_sup_body" controls preload="auto" src="drafts/stem_sup_body.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag warm">2</span>Supersonic crack (synth)</h3><p>High-passed noise burst, 1.5–11 kHz, ~4 ms decay — the whip “snap”.</p><div class="row"><button class="play" data-a="s_sup_crack">▶ Play</button><audio id="s_sup_crack" controls preload="auto" src="drafts/stem_sup_crack.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag warm">3</span>Steel / can “sting” ping (synth)</h3><p>Six inharmonic partials from 1.9 kHz up, 40–240 ms decays — the metallic ring.</p><div class="row"><button class="play" data-a="s_sup_ping">▶ Play</button><audio id="s_sup_ping" controls preload="auto" src="drafts/stem_sup_ping.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">4</span>Low thump (synth)</h3><p>125 → 52 Hz sine sweep, 50 ms decay — chest punch that remains after suppression.</p><div class="row"><button class="play" data-a="s_sup_thump">▶ Play</button><audio id="s_sup_thump" controls preload="auto" src="drafts/stem_sup_thump.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">5</span>Bolt cycle (real foley)</h3><p>Unlock at 0.14 s, pull at 0.30 s, lock at 0.58 s — CC0 Mosin Nagant bolt slices.</p><div class="row"><button class="play" data-a="s_sup_bolt">▶ Play</button><audio id="s_sup_bolt" controls preload="auto" src="drafts/stem_sup_bolt.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">6</span>Brass bounce (real foley)</h3><p>Three bounces at 0.72 / 0.88 / 1.04 s — CC0 casing recordings, LP 7.6 kHz for soil/grass.</p><div class="row"><button class="play" data-a="s_sup_brass">▶ Play</button><audio id="s_sup_brass" controls preload="auto" src="drafts/stem_sup_brass.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">7</span>Impact thwack (synth)</h3><p>At 0.23 s: low thud + 750 Hz smack + 2.6 kHz slap. Stands in for the hog hit at ~75 m.</p><div class="row"><button class="play" data-a="s_sup_impact">▶ Play</button><audio id="s_sup_impact" controls preload="auto" src="drafts/stem_sup_impact.ogg"></audio></div></div>
+  </div>
+
+  <h2>3 · Subsonic layers — solo</h2>
+  <p class="sub">Note the crack is gone and the ping is 9 dB quieter; the body is low-passed at 5.2 kHz instead of 3.4 kHz so it stays airy.</p>
+  <div class="grid">
+    <div class="card"><h3><span class="tag ghost">1</span>Shot body (LP 5.2 kHz)</h3><div class="row"><button class="play" data-a="s_sub_body">▶ Play</button><audio id="s_sub_body" controls preload="auto" src="drafts/stem_sub_body.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag warm">2</span>“Pfft” muzzle puff (synth)</h3><p>110–1300 Hz noise, 28 ms decay + 420 Hz puff.</p><div class="row"><button class="play" data-a="s_sub_pfft">▶ Play</button><audio id="s_sub_pfft" controls preload="auto" src="drafts/stem_sub_pfft.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag warm">3</span>Steel ping — faint (synth)</h3><div class="row"><button class="play" data-a="s_sub_ping">▶ Play</button><audio id="s_sub_ping" controls preload="auto" src="drafts/stem_sub_ping.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">4</span>Low thump (synth)</h3><div class="row"><button class="play" data-a="s_sub_thump">▶ Play</button><audio id="s_sub_thump" controls preload="auto" src="drafts/stem_sub_thump.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">5</span>Bolt cycle (real foley)</h3><div class="row"><button class="play" data-a="s_sub_bolt">▶ Play</button><audio id="s_sub_bolt" controls preload="auto" src="drafts/stem_sub_bolt.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">6</span>Brass bounce (real foley)</h3><div class="row"><button class="play" data-a="s_sub_brass">▶ Play</button><audio id="s_sub_brass" controls preload="auto" src="drafts/stem_sub_brass.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">7</span>Impact thwack (synth, louder)</h3><div class="row"><button class="play" data-a="s_sub_impact">▶ Play</button><audio id="s_sub_impact" controls preload="auto" src="drafts/stem_sub_impact.ogg"></audio></div></div>
+  </div>
+
+  <h2>4 · Raw references — what the repo currently has</h2>
+  <p class="sub">Hear why the current in-game shot is not yet the “steel sting” sound you described.</p>
+  <div class="grid">
+    <div class="card"><h3><span class="tag ghost">raw</span>rifle_shot_sub.ogg</h3><p>Real silenced sniper shot, used as the body above. Short and dry.</p><div class="row"><button class="play" data-a="r_sub">▶ Play</button><audio id="r_sub" controls preload="auto" src="drafts/raw_repo_rifle_shot_sub.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">raw</span>rifle_shot_01.ogg</h3><p>Bare (unsuppressed) Sako 85 hunting rifle shot — currently the “supersonic” shot in-game.</p><div class="row"><button class="play" data-a="r_01">▶ Play</button><audio id="r_01" controls preload="auto" src="drafts/raw_repo_rifle_shot_01.ogg"></audio></div></div>
+  </div>
+
+  <h2>5 · New CC0 candidates found for variety (raw previews)</h2>
+  <p class="sub">All CC0 from Freesound, selected from a wider sweep. Not added to the repo yet — tell me which ones you like.</p>
+  <div class="grid">
+    <div class="card"><h3><span class="tag ghost">CC0</span>Sauer 404 close shot</h3><p>moosegravy · 431834 · straight-pull European hunting rifle, close-mic.</p><div class="row"><button class="play" data-a="c_sauer">▶ Play</button><audio id="c_sauer" controls preload="auto" src="drafts/raw_candidate_sauer404.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>Sauer 404 — four shots</h3><p>moosegravy · 431833 · four close shots with a second shooter.</p><div class="row"><button class="play" data-a="c_sauer4">▶ Play</button><audio id="c_sauer4" controls preload="auto" src="drafts/raw_candidate_sauer404_four.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>Blaser R8 close shots</h3><p>moosegravy · 431838 · two hires straight-pull shots, close-mic.</p><div class="row"><button class="play" data-a="c_blaser">▶ Play</button><audio id="c_blaser" controls preload="auto" src="drafts/raw_candidate_blaser_r8.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>Lee Enfield .303 rifle shot</h3><p>kyles · 450854 · classic hunting/military rifle report.</p><div class="row"><button class="play" data-a="c_enfield">▶ Play</button><audio id="c_enfield" controls preload="auto" src="drafts/raw_candidate_lee_enfield.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>Single rifle gunshot</h3><p>felix.blume · 710084 · clean single shot with short tail.</p><div class="row"><button class="play" data-a="c_single">▶ Play</button><audio id="c_single" controls preload="auto" src="drafts/raw_candidate_single_shot_710084.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>Gunshot in the woods</h3><p>florianreichelt · 563015 · big forest reverb tail.</p><div class="row"><button class="play" data-a="c_woods">▶ Play</button><audio id="c_woods" controls preload="auto" src="drafts/raw_candidate_wood_shot_563015.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>MacMillan Tac-50 suppressed</h3><p>areniporgen · 737570 · huge suppressed .50 cal with long rolling tail.</p><div class="row"><button class="play" data-a="c_tac50">▶ Play</button><audio id="c_tac50" controls preload="auto" src="drafts/raw_candidate_tac50_suppressed.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>Bullet impact ground (subsonic)</h3><p>modusmogulus · 789388 · impact/thud layer for downrange hits.</p><div class="row"><button class="play" data-a="c_impact">▶ Play</button><audio id="c_impact" controls preload="auto" src="drafts/raw_candidate_bullet_impact_789388.ogg"></audio></div></div>
+  </div>
+
+
+  <h2>6 · More variety — new CC0 candidates (foley, rimfire, air rifle, impacts)</h2>
+  <p class="sub">Second search sweep on Freesound (CC0 filter): reload/handling foley, rimfire, lever/air rifle, shell casings, bullet fly-bys and ricochets. All trimmed for quick auditioning; full candidate files and metadata stay in <code>audio-lab/candidates/</code>.</p>
+  <div class="grid">
+    <div class="card"><h3><span class="tag ghost">CC0</span>Bolt-action rifle reload</h3><p>CC0 · AugustSandberg · 508747 — Repeated full bolt-action reload/handling sequence, trimmed 4 s (raw clip 25.7 s).</p><div class="row"><button class="play" data-a="cand_bolt_reload_508747">▶ Play</button><audio id="cand_bolt_reload_508747" controls preload="auto" src="drafts/cand_bolt_reload_508747.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>Loading rounds into Sauer 404 mag</h3><p>CC0 · moosegravy · 431830 — Individual cartridges pressed into a straight-pull hunting rifle magazine.</p><div class="row"><button class="play" data-a="cand_sauer_bullets_431830">▶ Play</button><audio id="cand_sauer_bullets_431830" controls preload="auto" src="drafts/cand_sauer_bullets_431830.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>Gun load / mag handling</h3><p>CC0 · Spennnyyy · 323499 — Multiple mag in/out and loading takes (trimmed 7 s).</p><div class="row"><button class="play" data-a="cand_gun_load_323499">▶ Play</button><audio id="cand_gun_load_323499" controls preload="auto" src="drafts/cand_gun_load_323499.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>Winchester lever rifle loading & cocking</h3><p>CC0 · SpliceSound · 156580 — Lever-action loading gate + hammer cocking (trimmed 3 s from 51 s).</p><div class="row"><button class="play" data-a="cand_winchester_156580">▶ Play</button><audio id="cand_winchester_156580" controls preload="auto" src="drafts/cand_winchester_156580.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>.22 LR rifle — multiple shots</h3><p>CC0 · cedarstudios · 148835 — Several rimfire shots outdoors (trimmed to the first few).</p><div class="row"><button class="play" data-a="cand_22_rifle_148835">▶ Play</button><audio id="cand_22_rifle_148835" controls preload="auto" src="drafts/cand_22_rifle_148835.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>.22 shot with ricochet</h3><p>CC0 · cedarstudios · 148827 — Rimfire shots with long whining ricochet tails — good downrange layer.</p><div class="row"><button class="play" data-a="cand_22_ricochet_148827">▶ Play</button><audio id="cand_22_ricochet_148827" controls preload="auto" src="drafts/cand_22_ricochet_148827.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>Air rifle (unedited)</h3><p>CC0 · Fission9 · 466311 — Quiet PCP/air-rifle shot — useful “pfft” reference.</p><div class="row"><button class="play" data-a="cand_air_rifle_466311">▶ Play</button><audio id="cand_air_rifle_466311" controls preload="auto" src="drafts/cand_air_rifle_466311.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>M1 Garand rifle shot</h3><p>CC0 · Rijam · 385785 — Big .30-06 semi-auto shot with outdoor tail.</p><div class="row"><button class="play" data-a="cand_m1_garand_385785">▶ Play</button><audio id="cand_m1_garand_385785" controls preload="auto" src="drafts/cand_m1_garand_385785.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>.30 shell casings bouncing</h3><p>CC0 · Danwardvs · 205126 — Several casing-drop takes with many bounces — extra brass variety.</p><div class="row"><button class="play" data-a="cand_30_shells_205126">▶ Play</button><audio id="cand_30_shells_205126" controls preload="auto" src="drafts/cand_30_shells_205126.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>.300 Win Mag box mag into sniper rifle</h3><p>CC0 · qubodup · 855601 — Close-mic heavy magazine insertion (1.15 s).</p><div class="row"><button class="play" data-a="cand_300wm_mag_855601">▶ Play</button><audio id="cand_300wm_mag_855601" controls preload="auto" src="drafts/cand_300wm_mag_855601.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>Subsonic bullet fly-by</h3><p>CC0 · modusmogulus · 789222 — “Whiz” pass-by for near-miss / downrange flavor.</p><div class="row"><button class="play" data-a="cand_flyby_789222">▶ Play</button><audio id="cand_flyby_789222" controls preload="auto" src="drafts/cand_flyby_789222.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">CC0</span>Real bullet fly-by</h3><p>CC0 · qubodup · 855248 — Very short 80 ms bullet snap/fly-by.</p><div class="row"><button class="play" data-a="cand_flyby_855248">▶ Play</button><audio id="cand_flyby_855248" controls preload="auto" src="drafts/cand_flyby_855248.ogg"></audio></div></div>
+  </div>
+
+
+  <h2>7 · Suggested in-scene sequence — shot → shell → reload → shot</h2>
+  <p class="sub">A 6.5 s simulated hunt: suppressed shot at 0.0 s → real .30 shell drop/bounce at 0.66 s → 2.2 s magazine reload at 1.5 s (mag out, mag in at 2.55 s, bolt pull 3.10 s, bolt lock 3.45 s) → second shot at 4.1 s → second shell at 4.76 s. The “+ night ambience” versions add the repo's <code>night_crickets.ogg</code> bed at a subtle −36 dBFS so you can judge how it sits in the scene.</p>
+  <div class="grid">
+    <div class="card big">
+      <h3><span class="tag">Recommended</span>Supersonic sequence + night ambience</h3>
+      <p>Layered supersonic shot stack · Danwardvs .30 shell bounce · existing mag/bolt foley · crickets bed.</p>
+      <div class="row"><button class="play" data-a="sug_sup_amb">▶ Play</button><audio id="sug_sup_amb" controls preload="auto" src="drafts/suggested_supersonic_with_night_ambience.ogg"></audio></div>
+    </div>
+    <div class="card big">
+      <h3><span class="tag">Recommended</span>Subsonic sequence + night ambience</h3>
+      <p>.300 SUB pfft/thwack shot stack · same shell, reload and ambience bed — the stealth option.</p>
+      <div class="row"><button class="play" data-a="sug_sub_amb">▶ Play</button><audio id="sug_sub_amb" controls preload="auto" src="drafts/suggested_subsonic_with_night_ambience.ogg"></audio></div>
+    </div>
+    <div class="card">
+      <h3><span class="tag ghost">Dry</span>Supersonic sequence (no ambience)</h3>
+      <div class="row"><button class="play" data-a="sug_sup_dry">▶ Play</button><audio id="sug_sup_dry" controls preload="auto" src="drafts/suggested_supersonic.ogg"></audio></div>
+    </div>
+    <div class="card">
+      <h3><span class="tag ghost">Dry</span>Subsonic sequence (no ambience)</h3>
+      <div class="row"><button class="play" data-a="sug_sub_dry">▶ Play</button><audio id="sug_sub_dry" controls preload="auto" src="drafts/suggested_subsonic.ogg"></audio></div>
+    </div>
+  </div>
+
+
+  <h2>8 · Raw-only ting experiment — metal ting made FROM <code>rifle_shot_sub.ogg</code></h2>
+  <p class="sub">No sine-ping bell layer. <code>rifle_shot_sub.ogg</code> is stripped into bands: its own upper band (&gt;2.4 kHz) is lifted, and its real attack/noise is fed through a bank of 11 inharmonic metal resonators (1.48–10.1 kHz, 13–95 ms decays, with detuned partners) plus a short burst of its own high-band “shhh”. The raw body stays untouched underneath.</p>
+  <div class="grid">
+    <div class="card big">
+      <h3><span class="tag">New recipe</span>V2 · Raw + source-excited metal ting</h3>
+      <p>Raw body + lifted raw highs + resonator ting driven by the raw transient + subtle low thump. No bell partials, no separate noise crack.</p>
+      <div class="row"><button class="play" data-a="t_v2">▶ Play</button><audio id="t_v2" controls preload="auto" src="drafts/ting_v2_source_ting.ogg"></audio></div>
+    </div>
+    <div class="card big">
+      <h3><span class="tag warm">More bite</span>V3 · V2 + short crack from raw attack</h3>
+      <p>Same source ting, plus a 9 ms crack gated out of the raw sample's own &gt;1.5 kHz attack. No synthetic noise burst.</p>
+      <div class="row"><button class="play" data-a="t_v3">▶ Play</button><audio id="t_v3" controls preload="auto" src="drafts/ting_v3_source_ting_crack.ogg"></audio></div>
+    </div>
+    <div class="card">
+      <h3><span class="tag ghost">Baseline</span>V1 · Raw + stripped highs only</h3>
+      <p>Just the raw sample with its own upper band lifted and a light thump — no ting added.</p>
+      <div class="row"><button class="play" data-a="t_v1">▶ Play</button><audio id="t_v1" controls preload="auto" src="drafts/ting_v1_raw_strip.ogg"></audio></div>
+    </div>
+    <div class="card">
+      <h3><span class="tag ghost">A/B</span>Original raw <code>rifle_shot_sub.ogg</code></h3>
+      <p>Unmodified reference.</p>
+      <div class="row"><button class="play" data-a="t_raw">▶ Play</button><audio id="t_raw" controls preload="auto" src="drafts/raw_repo_rifle_shot_sub.ogg"></audio></div>
+    </div>
+  </div>
+
+  <h3 style="margin:24px 0 4px; font-size:15px; color:#c7d6df;">Solo pieces of the source-ting recipe</h3>
+  <p class="sub">Hear what “stripping” the raw sample gives us.</p>
+  <div class="grid">
+    <div class="card"><h3><span class="tag warm">Ting</span>Source-excited resonator bank</h3><p>Raw’s own noise driving 11 inharmonic metal modes — no oscillators.</p><div class="row"><button class="play" data-a="t_st_ring">▶ Play</button><audio id="t_st_ring" controls preload="auto" src="drafts/ting_stem_resonator.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">Strip</span>Raw upper band &gt;2.4 kHz</h3><p>Just the highs already inside the recording, lifted.</p><div class="row"><button class="play" data-a="t_st_hi">▶ Play</button><audio id="t_st_hi" controls preload="auto" src="drafts/ting_stem_highstrip.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">Crack</span>Raw-derived 9 ms crack</h3><p>Gated attack taken from the raw sample itself (used in V3).</p><div class="row"><button class="play" data-a="t_st_crack">▶ Play</button><audio id="t_st_crack" controls preload="auto" src="drafts/ting_stem_rawcrack.ogg"></audio></div></div>
+    <div class="card"><h3><span class="tag ghost">Thump</span>Low thump</h3><p>125 → 52 Hz chest weight, aligned to the raw onset.</p><div class="row"><button class="play" data-a="t_st_thump">▶ Play</button><audio id="t_st_thump" controls preload="auto" src="drafts/ting_stem_thump.ogg"></audio></div></div>
+  </div>
+
+  <h3 style="margin:24px 0 4px; font-size:15px; color:#c7d6df;">Full hunt sequence with the new ting</h3>
+  <p class="sub">Shot 1 uses V2, shot 2 uses V3, with the Danwardvs .30 shell, existing reload foley and the night-cricket bed. Compare against Section 7 to hear old bell ping vs new source-excited metal ting.</p>
+  <div class="grid">
+    <div class="card big">
+      <h3><span class="tag">New full mix</span>Source-ting sequence + night ambience</h3>
+      <div class="row"><button class="play" data-a="t_seq_amb">▶ Play</button><audio id="t_seq_amb" controls preload="auto" src="drafts/ting_sequence_source_ting_with_night_ambience.ogg"></audio></div>
+    </div>
+    <div class="card big">
+      <h3><span class="tag ghost">Dry</span>Source-ting sequence, no ambience</h3>
+      <div class="row"><button class="play" data-a="t_seq_dry">▶ Play</button><audio id="t_seq_dry" controls preload="auto" src="drafts/ting_sequence_source_ting.ogg"></audio></div>
+    </div>
+  </div>
+
+
+  <h2>9 · RAW-only open-wild variants — no ting, no bell, only high pitch + open-field echoes</h2>
+  <p class="sub">Base sound is <code>rifle_shot_sub.ogg</code> and nothing else: no synthetic ting, no bell partials, no added crack or thump. Each variant is only <b>pitch-shifted</b> (rubberband, duration kept) and/or given <b>open-field echoes</b> — copies of the raw shot returning later, progressively low-passed and panned left/right like a shot rolling back from tree lines and hills.</p>
+  <div class="grid">
+    <div class="card big">
+      <h3><span class="tag">Recommended</span>+3 st high pitch + balanced open echoes</h3>
+      <p><code>wild_high3_echo_balanced.ogg</code> — 2.0 s · raw shot up 3 semitones, seven returns (75 ms → 1.15 s), each darker and farther left/right.</p>
+      <div class="row"><button class="play" data-a="w_bal">▶ Play</button><audio id="w_bal" controls preload="auto" src="drafts/wild_high3_echo_balanced.ogg"></audio></div>
+    </div>
+    <div class="card big">
+      <h3><span class="tag warm">Stronger</span>+4.5 st high pitch + wide/long echoes</h3>
+      <p><code>wild_high45_echo_wide.ogg</code> — 2.5 s · higher, wider, longer rolling returns (110 ms → 1.65 s). Most dramatic “open valley” version.</p>
+      <div class="row"><button class="play" data-a="w_wide45">▶ Play</button><audio id="w_wide45" controls preload="auto" src="drafts/wild_high45_echo_wide.ogg"></audio></div>
+    </div>
+    <div class="card">
+      <h3><span class="tag ghost">Middle</span>+3 st high pitch + wide echoes</h3>
+      <p><code>wild_high3_echo_wide.ogg</code> — 2.5 s · same +3 st pitch as the pick, with the longer wide echo pattern.</p>
+      <div class="row"><button class="play" data-a="w_wide3">▶ Play</button><audio id="w_wide3" controls preload="auto" src="drafts/wild_high3_echo_wide.ogg"></audio></div>
+    </div>
+    <div class="card">
+      <h3><span class="tag ghost">Pitch only</span>+3 st high pitch, dry</h3>
+      <p><code>wild_high_pitch_dry.ogg</code> — 0.77 s · no echo; hear exactly what the pitch lift does.</p>
+      <div class="row"><button class="play" data-a="w_dry3">▶ Play</button><audio id="w_dry3" controls preload="auto" src="drafts/wild_high_pitch_dry.ogg"></audio></div>
+    </div>
+    <div class="card">
+      <h3><span class="tag ghost">Echo only</span>0 st pitch, balanced open echoes</h3>
+      <p><code>wild_echo_balanced_0st.ogg</code> — 2.0 s · original pitch with echoes; hear the echo pattern by itself.</p>
+      <div class="row"><button class="play" data-a="w_echo0">▶ Play</button><audio id="w_echo0" controls preload="auto" src="drafts/wild_echo_balanced_0st.ogg"></audio></div>
+    </div>
+    <div class="card">
+      <h3><span class="tag ghost">Base</span>RAW <code>rifle_shot_sub.ogg</code> reference</h3>
+      <p><code>wild_base_raw.ogg</code> — unmodified, just normalized to match levels.</p>
+      <div class="row"><button class="play" data-a="w_base">▶ Play</button><audio id="w_base" controls preload="auto" src="drafts/wild_base_raw.ogg"></audio></div>
+    </div>
+    <div class="card">
+      <h3><span class="tag ghost">Stem</span>Echo returns only</h3>
+      <p><code>wild_echo_only_balanced.ogg</code> — just the balanced echo field, direct shot removed.</p>
+      <div class="row"><button class="play" data-a="w_stem_echo">▶ Play</button><audio id="w_stem_echo" controls preload="auto" src="drafts/wild_echo_only_balanced.ogg"></audio></div>
+    </div>
+  </div>
+
+  <h3 style="margin:24px 0 4px; font-size:15px; color:#c7d6df;">Full wild sequence with the new shot — dry (no ambience)</h3>
+  <p class="sub">Shot → bolt → .30 shell bounce → 2.2 s reload → shot 2. <b>No crickets, wind or any environment bed baked in</b> — those belong to the separate environment layer, so the gun/foley sequence stays clean and reusable in any setting. No impact synth or added thump either; just the echoed RAW shot + foley.</p>
+  <div class="grid">
+    <div class="card big">
+      <h3><span class="tag">Approved direction · Dry</span>+3 st balanced echoes sequence</h3>
+      <p><code>wild_sequence_high3_echo_balanced_dry.ogg</code> — 6.8 s, no ambience.</p>
+      <div class="row"><button class="play" data-a="w_seq_bal_dry">▶ Play</button><audio id="w_seq_bal_dry" controls preload="auto" src="drafts/wild_sequence_high3_echo_balanced_dry.ogg"></audio></div>
+    </div>
+    <div class="card big">
+      <h3><span class="tag ghost">Optional wide · Dry</span>+4.5 st wide echoes sequence</h3>
+      <p><code>wild_sequence_high45_echo_wide_dry.ogg</code> — 6.8 s, no ambience.</p>
+      <div class="row"><button class="play" data-a="w_seq_wide_dry">▶ Play</button><audio id="w_seq_wide_dry" controls preload="auto" src="drafts/wild_sequence_high45_echo_wide_dry.ogg"></audio></div>
+    </div>
+  </div>
+
+  <div class="note"><b>Chosen direction:</b> RAW <code>rifle_shot_sub.ogg</code> +3 st high pitch + balanced open-field echoes, dry gun/foley sequence (no night ambience). Environment sounds (crickets, wind, forest) stay in their own ambience layer. All draft previews, rejected experiments and generator scripts are preserved in the project under <code>audio-lab/</code> (outside <code>public/</code>, not bundled into the game build).</div>
+
+  <footer>Renderer: make_preview.py (stdlib only). Existing repo assets: bananplyte, qubodup, moosegravy, GrayJoy, Zott820 (CC0). Candidate recordings listed above are CC0 from Freesound. This page lives in audio-lab/ and is not bundled into the game.</footer>
+</main>
+<script>
+  const audios = [...document.querySelectorAll('audio')];
+  audios.forEach(a => a.addEventListener('play', () => audios.forEach(o => { if (o !== a) o.pause(); })));
+  document.querySelectorAll('button.play').forEach(btn => btn.addEventListener('click', () => {
+    const a = document.getElementById(btn.dataset.a);
+    audios.forEach(o => { if (o !== a) o.pause(); });
+    a.currentTime = 0;
+    a.play().catch(err => console.error(err));
+  }));
+</script>
+</body>
+</html>
